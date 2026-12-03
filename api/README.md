@@ -1,6 +1,6 @@
 # Benchmark.gg API
 
-Standalone FastAPI service for the Benchmark.gg frontend.
+The Benchmark.gg API is a standalone FastAPI service that provides account registration, authentication, session refresh, logout, and the protected current-user endpoint.
 
 ## Run locally
 
@@ -11,21 +11,67 @@ py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 Copy-Item .env.example .env
-```
-
-Set `JWT_SECRET_KEY` in `.env` to a unique random value of at least 32 characters, then run:
-
-```powershell
 alembic upgrade head
 uvicorn app.main:app --reload --env-file .env
 ```
 
-The API listens at [http://localhost:8000](http://localhost:8000), with interactive docs at [http://localhost:8000/docs](http://localhost:8000/docs). SQLite is the local default; its database file is `benchmarkgg.db`.
+The API listens at [http://localhost:8000](http://localhost:8000). Interactive Swagger documentation is available at [http://localhost:8000/docs](http://localhost:8000/docs), and ReDoc is at [http://localhost:8000/redoc](http://localhost:8000/redoc).
 
-Run tests with:
+## Configuration
+
+Configure the service through `api/.env`:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | `sqlite:///./benchmarkgg.db` | SQLAlchemy database connection |
+| `JWT_SECRET_KEY` | placeholder in `.env.example` | Signs access and email-verification JWTs |
+| `COOKIE_SECURE` | `false` | Enables the `Secure` cookie attribute for HTTPS deployments |
+| `FRONTEND_ORIGINS` | local frontend origins | Comma-separated credentialed CORS origins |
+
+Set `JWT_SECRET_KEY` to a unique random value of at least 32 characters.
+
+## Database
+
+SQLite is the local default and stores data in `benchmarkgg.db`. Apply migrations with:
+
+```powershell
+alembic upgrade head
+```
+
+Create a new migration after changing SQLAlchemy models:
+
+```powershell
+alembic revision --autogenerate -m "describe the change"
+```
+
+## Endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/health` | API health check |
+| `POST` | `/auth/register` | Create a casual account |
+| `POST` | `/auth/login` | Start an authenticated session |
+| `POST` | `/auth/refresh` | Rotate the refresh session |
+| `POST` | `/auth/logout` | Revoke the refresh session |
+| `GET` | `/auth/me` | Return the current authenticated user |
+| `GET` | `/auth/verify-email` | Verify an email-verification token |
+
+Registration and login are limited to five requests per minute per client IP.
+
+## Authentication behavior
+
+- Public registration creates a `casual` account; elevated roles are not self-selectable.
+- Passwords are hashed with Argon2.
+- Access cookies expire after 15 minutes.
+- Refresh sessions rotate and expire after seven days.
+- Cookies are HTTP-only and use `SameSite=Lax`.
+- Set `COOKIE_SECURE=true` when serving the API over HTTPS.
+- Email-verification links are logged locally and expire after 24 hours.
+
+## Tests
+
+Run the API test suite from this directory:
 
 ```powershell
 pytest
 ```
-
-Set `FRONTEND_ORIGINS` to the exact web origin when the frontend is served from a different address. Set `COOKIE_SECURE=true` when serving the API over HTTPS.

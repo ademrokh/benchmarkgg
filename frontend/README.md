@@ -1,58 +1,55 @@
-# Benchmark.gg
+# Benchmark.gg Frontend
 
-Benchmark.gg is a player-performance app built with Next.js and a separate local FastAPI service. The initial foundation includes the shared purple, orange, and green theme; account registration and login; cookie-based sessions; and a starter profile page. The API project lives beside this frontend in `..\api`.
+The Benchmark.gg web application is built with Next.js 16, React 19, and TypeScript. It provides the public landing page, account registration and login screens, and a protected player dashboard.
 
 ## Run locally
 
-Use two terminals from the project directory.
+Start the API from the sibling `api` directory first. API setup is documented in [the API README](../api/README.md).
 
-### FastAPI
-
-```powershell
-cd ..\api
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-Copy-Item .env.example .env
-```
-
-Set `JWT_SECRET_KEY` in `.env` to a unique random value of at least 32 characters, then run:
-
-```powershell
-alembic upgrade head
-uvicorn app.main:app --reload --env-file .env
-```
-
-The API is available at [http://localhost:8000](http://localhost:8000); its OpenAPI page is at [http://localhost:8000/docs](http://localhost:8000/docs). The local default database is SQLite at `..\api\benchmarkgg.db`.
-
-### Next.js
+From this directory:
 
 ```powershell
 npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The frontend uses `http://localhost:8000` by default. Set `NEXT_PUBLIC_API_URL` if the API runs at a different address.
+Open [http://localhost:3000](http://localhost:3000).
 
-## Authentication foundation
+## API configuration
 
-- Public registration creates a `casual` account; elevated roles are not self-selectable.
-- Passwords are hashed with Argon2. Access cookies expire after 15 minutes; refresh sessions rotate and expire after seven days.
-- Register and login endpoints are limited to five requests per minute per client IP.
-- Email verification is a local stub: the verification URL is logged by the API and expires after 24 hours.
-- Cookies are HTTP-only and same-site. Set `COOKIE_SECURE=true` when serving the API over HTTPS.
-- Configure `FRONTEND_ORIGINS` with the exact web origins allowed to send credentialed requests.
+The frontend uses `http://localhost:8000` by default. To point it at another API, add `NEXT_PUBLIC_API_URL` to `.env.local`:
 
-Run API tests from the sibling `api` folder:
-
-```powershell
-cd ..\api
-pytest
+```dotenv
+NEXT_PUBLIC_API_URL=http://localhost:8000
 ```
 
-Run frontend checks from the project directory:
+Restart the development server after changing environment variables.
 
-```powershell
-npm run lint
-npm run build
-```
+## Routes
+
+| Route | Purpose |
+| --- | --- |
+| `/` | Public product landing page |
+| `/register` | Create a player account |
+| `/login` | Sign in |
+| `/dashboard` | Protected profile view |
+
+The dashboard calls `/auth/me` and attempts `/auth/refresh` once when the access cookie is missing or expired. Logout revokes the refresh session and clears the authentication cookies.
+
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start the Next.js development server |
+| `npm run lint` | Run ESLint |
+| `npm run build` | Create a production build |
+| `npm run start` | Serve a completed production build |
+
+## Project structure
+
+- `app/page.tsx` - public landing page
+- `app/login/page.tsx` - login page
+- `app/register/page.tsx` - registration page
+- `app/dashboard/page.tsx` - authenticated starter profile
+- `app/components/` - shared authentication UI components
+- `app/globals.css` - shared theme and application styles
