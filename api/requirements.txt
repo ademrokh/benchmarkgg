@@ -8,4 +8,5 @@ pwdlib[argon2]>=0.2
 pytest>=8.0
 slowapi>=0.1.9
 SQLAlchemy>=2.0
+psycopg[binary]>=3.2
 uvicorn[standard]>=0.30

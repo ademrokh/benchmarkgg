@@ -10,7 +10,7 @@ From this directory in PowerShell:
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 alembic upgrade head
 uvicorn app.main:app --reload --env-file .env
 ```
@@ -32,11 +32,20 @@ Set `JWT_SECRET_KEY` to a unique random value of at least 32 characters.
 
 ## Database
 
-SQLite is the local default and stores data in `benchmarkgg.db`. Apply migrations with:
+The API uses the pooled `DATABASE_URL` for application traffic. The Neon CLI keeps its
+connection strings in the ignored `api/.env` file; Alembic uses the direct
+`DATABASE_URL_UNPOOLED` from that file for migrations. Both URLs stay server-side.
+Do not expose either URL through a `NEXT_PUBLIC_` variable or connect to Postgres
+directly from browser code.
+
+Apply migrations with:
 
 ```powershell
 alembic upgrade head
 ```
+
+For local-only development without `api/.env`, SQLite remains the default and stores
+data in `benchmarkgg.db`. Tests also use an isolated SQLite database.
 
 Create a new migration after changing SQLAlchemy models:
 

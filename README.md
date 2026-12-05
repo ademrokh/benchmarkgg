@@ -41,12 +41,16 @@ cd api
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 alembic upgrade head
 uvicorn app.main:app --reload --env-file .env
 ```
 
-Before starting the API, replace `JWT_SECRET_KEY` in `api/.env` with a random secret of at least 32 characters.
+The Neon connection strings are stored in the ignored `api/.env` file for the
+FastAPI service. If `api/.env` does not exist yet, the copy command creates it
+from the SQLite example; otherwise it preserves the existing Neon URLs.
+Before starting the API, set `JWT_SECRET_KEY` in `api/.env` to a random secret
+of at least 32 characters.
 
 The API is available at [http://localhost:8000](http://localhost:8000), with interactive Swagger documentation at [http://localhost:8000/docs](http://localhost:8000/docs).
 

@@ -1,8 +1,10 @@
 import os
 from logging.config import fileConfig
+from pathlib import Path
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
+from dotenv import load_dotenv
 
 from app.core.database import Base
 from app import models
@@ -11,7 +13,13 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-database_url = os.getenv("DATABASE_URL", "sqlite:///./benchmarkgg.db")
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+database_url = os.getenv("DATABASE_URL_UNPOOLED") or os.getenv(
+    "DATABASE_URL",
+    "sqlite:///./benchmarkgg.db",
+)
+if database_url.startswith("postgresql://"):
+    database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
 config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 target_metadata = Base.metadata
 

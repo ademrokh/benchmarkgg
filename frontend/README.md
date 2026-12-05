@@ -25,6 +25,11 @@ NEXT_PUBLIC_API_URL=http://localhost:8000
 
 Restart the development server after changing environment variables.
 
+Neon project configuration lives in `neon.ts`, and the Neon CLI writes its local
+environment values to this directory's ignored `.env.local`. Keep database
+connection strings server-side; the browser should continue to call the FastAPI
+service rather than connecting directly to Postgres.
+
 ## Routes
 
 | Route | Purpose |

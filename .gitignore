@@ -1,0 +1,9 @@
+.vscode
+
+# Local environment files
+.env
+.env.*
+!.env.example
+.neon
+node_modules/
+.env.local
