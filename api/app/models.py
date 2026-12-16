@@ -91,7 +91,7 @@ class Match(Base):
     map_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     patch: Mapped[str | None] = mapped_column(String(40), nullable=True)
     played_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False)
-    source: Mapped[str] = mapped_column(String(40), default="opgg", nullable=False)
+    source: Mapped[str] = mapped_column(String(40), default="riot", nullable=False)
     raw_json: Mapped[object | None] = mapped_column(JSON, nullable=True)
     participants: Mapped[list["MatchParticipant"]] = relationship(
         back_populates="match",

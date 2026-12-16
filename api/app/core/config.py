@@ -6,6 +6,11 @@ ENVIRONMENT = os.getenv("ENVIRONMENT", "development").lower()
 AUTH_PROVIDER = os.getenv("AUTH_PROVIDER", "legacy").lower()
 API_PUBLIC_URL = os.getenv("API_PUBLIC_URL", "http://localhost:8000").rstrip("/")
 NEON_AUTH_BASE_URL = os.getenv("NEON_AUTH_BASE_URL", "").rstrip("/")
+RIOT_API_KEY = os.getenv("RIOT_API_KEY", "").strip()
+RIOT_API_USER_AGENT = os.getenv(
+    "RIOT_API_USER_AGENT",
+    "Benchmark.gg development app (contact: support@benchmarkgg.app)",
+).strip()
 NEON_AUTH_JWKS_URL = os.getenv(
     "NEON_AUTH_JWKS_URL",
     f"{NEON_AUTH_BASE_URL}/.well-known/jwks.json" if NEON_AUTH_BASE_URL else "",

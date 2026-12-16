@@ -588,7 +588,7 @@ export default function ValorantWorkspace() {
       });
       setSyncMessage(
         result.matches_fetched === 0
-          ? "Sync completed, but no recent matches were found on op.gg for this account."
+          ? "Sync completed, but Riot returned no recent matches for this account."
           : `Synced ${result.matches_fetched} matches (${result.matches_stored} new, ${result.matches_existing} already stored).`,
       );
       setRefreshKey((value) => value + 1);
@@ -619,7 +619,7 @@ export default function ValorantWorkspace() {
               minLength={3}
               maxLength={64}
             />
-            <small>Owned accounts start unverified; ownership is not confirmed automatically.</small>
+            <small>Riot ID entry does not prove ownership. Riot Sign On is not configured yet; personal match history also requires Production API access.</small>
           </label>
           <label className="form-field">
             <span>Region</span>
@@ -693,7 +693,7 @@ export default function ValorantWorkspace() {
           <p className="panel-kicker">START HERE</p>
           <h2>Link a Riot ID to see your Valorant profile.</h2>
           <p>
-            We read public match history from op.gg, normalize every match, and explain each rating
+            We read opted-in match history from Riot&apos;s official API, normalize every match, and explain each rating
             category with the metrics behind it.
           </p>
         </section>

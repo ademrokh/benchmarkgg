@@ -1,69 +1,52 @@
-# Valorant Data Source Investigation (US-04)
+# Valorant Data Source — Riot Games API
 
-Date: 2026-12-16
-Owner: Dev A
-Status: Decision recorded; fixtures captured from the live public source.
+Last updated: 2026-12-16
 
-## Sources checked
+## Current implementation
 
-| Source | Result | Notes |
-|---|---|---|
-| `op.gg/valorant` | Available | Public profile HTML returned 200; `robots.txt` allows general crawling (`User-agent: *`). Profile and game metadata are embedded in Next.js server-rendered flight data; recent matches and agent stats are loaded through same-origin RSC server-action POSTs. |
-| `blitz.gg` | Rejected | `robots.txt` disallows profile and match paths. |
-| `u.gg` | Rejected | Returned HTTP 403. |
-| `tracker.gg` | Rejected | Returned HTTP 403. |
-| Riot/third-party match API (`api.henrikdev.xyz`) | Not used | Returned HTTP 401; needs an API key that is not available for this project. |
-| `vlr.gg` | Not primary | Esports statistics only, not per-player public match history. |
-| `valorant-api.com` | Reference only | Static agent/map/rank metadata; no player match history. |
+Valorant ingestion now uses the official Riot Games Web API through `RiotValorantProvider` (`api/app/games/valorant/riot_provider.py`). The API key is read only by the backend from `RIOT_API_KEY`; it is never sent to or bundled into the browser.
 
-## Decision
+| Need | Riot API | Routing | Current status |
+|---|---|---|---|
+| Resolve Riot ID to PUUID | Account-V1 `GET /riot/account/v1/accounts/by-riot-id/{gameName}/{tagLine}` | Regional cluster: `americas`, `asia`, `europe` | Tested live with the configured development key |
+| Resolve the signed-in Riot account | Account-V1 `GET /riot/account/v1/accounts/me` with RSO access token | Regional cluster | Requires Riot Sign On client approval/credentials; not yet integrated |
+| Character/map/act metadata | VAL-CONTENT-V1 `GET /val/content/v1/contents?locale=en-US` | Platform route (`eu`, `na`, `ap`, `kr`, `br`, `latam`) | Tested live with the configured development key |
+| Player match history | VAL-MATCH-V1 `GET /val/match/v1/matchlists/by-puuid/{puuid}` and `/matches/{matchId}` | Platform route | Implemented, but the current development key receives 403 |
 
-Use **op.gg** as the primary public data source for Valorant profile, agent statistics, and recent
-match history. Keep the adapter behind the shared `GameProvider` interface so it can be replaced
-with a keyed official/Riot-approved API later without changing persistence, rating, or UI code.
+VAL-MATCH-V1 response data is normalized to the shared provider models and persisted using the existing match, participant, metric, rating, and provider-cache tables. The API does not fall back to op.gg or another scraper. The old op.gg adapter and saved fixtures remain only as historical/offline regression material; the active API route uses Riot.
 
-`valorant-api.com`/op.gg embedded metadata is used for agent names, roles, map names, and rank names.
-The data source is displayed in the UI and API responses (`data_source_label`) and is labelled as
-unofficial scraped public profile data.
+## Key and access requirements
 
-## Access and ethics controls
+Riot's Developer Portal documentation distinguishes Development, Personal, and Production API keys. Development keys expire every 24 hours. Riot's VALORANT policy additionally says player-specific stats and training tools require player opt-in through Riot Sign On (RSO); RSO is available to approved Production-key applications.
 
-- Shared HTTP client sends an identifying `User-Agent` (`PROVIDER_USER_AGENT` override) and
-  `Accept-Language`.
-- Every request is throttled to one request per `min_interval_seconds` (2 s for op.gg in production).
-- `robots.txt` is fetched and enforced before provider requests.
-- HTTP 403/429 stops immediately with `ProviderBlockedError` (mapped to HTTP 503 by the API);
-  no bypass or retry-around is attempted.
-- Transient 5xx/network failures retry at most twice with exponential backoff.
-- Responses are cached in PostgreSQL `provider_cache` with TTLs: profile and agent stats 6 h,
-  match list 1 h. Cache entries are keyed by provider, game, endpoint, and normalized parameters.
-- Only public profile pages are fetched. No login cookies, credential sharing, or user scraping.
-- Saved real fixtures are kept under `api/tests/fixtures/valorant/` for deterministic tests; tests
-  never hit the live network.
+Live checks made during this migration confirmed:
 
-## Known fragility
+- Account-V1 resolves a known Riot ID and returns its PUUID with the configured key.
+- VAL-CONTENT-V1 returns character, map, and act metadata.
+- VAL-MATCH-V1 matchlist returns HTTP 403 with the configured development key.
 
-The op.gg profile page uses Next.js server actions whose action IDs are build-specific. The IDs
-observed during investigation are:
+The sync route blocks unverified accounts with HTTP 403 before requesting personal match data. If a Riot-verified account reaches the provider but Riot denies the endpoint, the route returns an actionable 503 explaining that match history needs Riot-approved Production API access and RSO player opt-in. It does not retry around a 403.
 
-- agent/statistics action: `40f84215c0839269c5bc24e38b0a8c5d0ecbf5de08`
-- recent matches action: `4049a0e3f627049acc6980e87b25b22afb6b2a40a3`
+**Do not treat typing a Riot ID into the account-link form as proof of ownership.** Account-V1's by-Riot-ID endpoint is a lookup endpoint and can resolve another person's account. `game_accounts.verified` therefore remains false. The proper next step for player-owned Valorant data is an RSO OAuth flow, followed by server-side validation of the RSO identity against the Riot PUUID being linked. A Benchmark.gg email login is not a substitute for Riot consent.
 
-They can rotate when op.gg redeploys. The adapter allows overriding them with
-`OPGG_VALORANT_STATS_ACTION` and `OPGG_VALORANT_MATCHES_ACTION`, and raises a typed
-`ProviderUnavailableError` (HTTP 502) when a response no longer contains the expected payload.
-A future improvement is discovering the action IDs from the profile page bundle at runtime or
-moving to a supported API key. Screenshot import (US-09) remains the fallback when scraping fails.
+RSO requires credentials Riot issues after product approval. The environment template lists the expected future variables (`RIOT_RSO_CLIENT_ID`, `RIOT_RSO_CLIENT_SECRET`, `RIOT_RSO_REDIRECT_URI`) as comments; they are not currently configured and no credentials are invented or stored in source. Before launch, register the product, request Production VAL-MATCH-V1 and RSO access, implement secure OAuth state/callback/token storage and revocation, then test with opted-in accounts.
 
-## Captured fixtures
+## API behavior and safeguards
 
-Sample public profile: `foeluvhartyuann#vogue` (EU), captured 2026-12-16.
+- Riot API key is server-only and sent via the required `X-Riot-Token` header over HTTPS.
+- Riot API errors are classified by HTTP status; 401/403 are not retried, 404 maps to not found, 429 stops and reports `Retry-After`, and 5xx/network errors are surfaced as provider-unavailable.
+- Account lookup uses regional clusters: EU → `europe`, NA/BR/LATAM → `americas`, AP/KR → `asia`.
+- VALORANT content and match endpoints use the platform route (for example `eu.api.riotgames.com`).
+- API responses and saved normalized match records identify Riot as the source. Existing stored op.gg rows remain labeled as legacy data.
+- `RIOT_API_KEY` must never be copied into `frontend/.env.local`, `NEXT_PUBLIC_*`, logs, docs, commits, or client responses. Development keys expire daily and are not for public deployment.
 
-| File | Content |
-|---|---|
-| `api/tests/fixtures/valorant/opgg_profile.html` | Profile page HTML with embedded Next.js flight data (profile, agent/map metadata, season ids). |
-| `api/tests/fixtures/valorant/opgg_stats_competitive.txt` | Agent/statistics server-action RSC response for competitive queue. |
-| `api/tests/fixtures/valorant/opgg_matches_competitive.txt` | Recent-match-list server-action RSC response (20 matches). |
-| `api/tests/fixtures/valorant/opgg_teammates_competitive.txt` | Teammates server-action response, retained as extra reference for future enrichment (not parsed yet). |
+## Official references
 
-These fixtures contain only publicly visible game data. No account credentials or secrets are stored.
+- [Riot API reference](https://developer.riotgames.com/apis)
+- [VALORANT policy and official APIs](https://developer.riotgames.com/docs/valorant)
+- [Developer Portal: keys, response codes, rate limits, product registration](https://developer.riotgames.com/docs/portal)
+- [Riot Sign On implementation guide](https://docs.google.com/document/d/1_8i2PvPA3edFHIh1IwfO5vs5rcl04O62Xfj0o7zCP3c/edit)
+
+## Historical notes
+
+The initial MVP used op.gg public profile pages and saved fixtures. That source was removed from the active provider selection as part of the Riot migration. See the prior commit report for the historical investigation and fixture provenance.

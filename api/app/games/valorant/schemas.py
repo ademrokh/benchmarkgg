@@ -230,8 +230,8 @@ class ValorantSummary(BaseModel):
 
 class ValorantStatsResponse(BaseModel):
     account_id: str
-    source: str = "op.gg"
-    data_source_label: str = "Scraped from op.gg (unofficial, public profile data)"
+    source: str = "riot"
+    data_source_label: str = "Official Riot Games API data (player opt-in required)"
     fetched_at: datetime
     filters: dict[str, Any]
     summary: ValorantSummary

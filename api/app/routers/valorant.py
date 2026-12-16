@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.games.valorant.config import VALORANT_RATING_CONFIG
-from app.games.valorant.provider import OpGgValorantProvider
+from app.games.valorant.riot_provider import RiotValorantProvider
 from app.games.valorant.schemas import (
     ValorantRatingResponse,
     ValorantStatsResponse,
@@ -21,6 +21,7 @@ from app.models import GameAccount
 from app.providers.base import (
     GAME_VALORANT,
     GameProvider,
+    ProviderAuthorizationError,
     ProviderBlockedError,
     ProviderNotFoundError,
     ProviderUnavailableError,
@@ -32,7 +33,7 @@ router = APIRouter(prefix="/valorant", tags=["valorant"])
 
 
 async def get_valorant_provider() -> AsyncIterator[GameProvider]:
-    provider = OpGgValorantProvider()
+    provider = RiotValorantProvider()
     try:
         yield provider
     finally:
@@ -58,6 +59,14 @@ def _normalize_queue_filter(queue: str | None) -> str | None:
 
 
 def _translate_provider_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, ProviderAuthorizationError):
+        return HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Riot API access was denied. Check that RIOT_API_KEY is valid; player match history additionally "
+                "requires Riot-approved Production API access and RSO player opt-in."
+            ),
+        )
     if isinstance(exc, ProviderBlockedError):
         return HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -89,6 +98,14 @@ async def sync_account(
     db: Session = Depends(get_db),
     provider: GameProvider = Depends(get_valorant_provider),
 ) -> ValorantSyncResponse:
+    if provider.provider_name == "riot" and not account.verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Connect and verify this Riot account through Riot Sign On before syncing personal match data. "
+                "Riot RSO is not configured for this application yet."
+            ),
+        )
     try:
         return await sync_valorant_account(
             db,
@@ -97,7 +114,12 @@ async def sync_account(
             queue=payload.queue,
             limit=payload.limit,
         )
-    except (ProviderBlockedError, ProviderNotFoundError, ProviderUnavailableError) as exc:
+    except (
+        ProviderAuthorizationError,
+        ProviderBlockedError,
+        ProviderNotFoundError,
+        ProviderUnavailableError,
+    ) as exc:
         raise _translate_provider_error(exc) from exc
 
 

@@ -6,6 +6,10 @@ Scope: Valorant end-to-end slice, shared provider architecture, Riot ID linking,
 
 ---
 
+## Current Riot API status
+
+The active Valorant provider is Riot's API, not op.gg. The configured development key resolves accounts and content, but Riot currently returns 403 for VAL-MATCH-V1. A live match sync will not succeed until Riot approves Production API access and RSO opt-in is implemented/configured. See `docs/valorant-data-source.md` before attempting a live sync.
+
 ## Part 1 — Work Summary
 
 ### 1.1 What was implemented
@@ -48,25 +52,21 @@ Migration upgrade and downgrade verified on SQLite.
 
 #### Valorant data source and adapter (US-04, US-05)
 
-- Source investigation recorded in `docs/valorant-data-source.md`.
-- Chosen primary source: **op.gg** public Valorant profile pages (`https://op.gg/valorant/profile/<name>-<tag>`).
-  - `robots.txt` allows general crawling; alternatives (blitz.gg, u.gg, tracker.gg, unkeyed third-party APIs) were blocked or unavailable.
-  - op.gg profile/metadata is embedded in Next.js RSC flight data; agent stats and recent matches use same-origin server-action POSTs.
-- `api/app/games/valorant/provider.py`:
-  - Parses profile/metadata, agent stats, and recent matches from real responses.
-  - Resolves agent names, roles, and map names from embedded metadata.
-  - Supports environment overrides for provider user agent and server-action IDs.
-- Saved real offline fixtures:
-  - `api/tests/fixtures/valorant/opgg_profile.html`
-  - `api/tests/fixtures/valorant/opgg_stats_competitive.txt`
-  - `api/tests/fixtures/valorant/opgg_matches_competitive.txt`
-  - `api/tests/fixtures/valorant/opgg_teammates_competitive.txt`
+- Current source decision and Riot access limitations are recorded in `docs/valorant-data-source.md`.
+- The active API provider is `api/app/games/valorant/riot_provider.py` and calls official Riot endpoints:
+  - Account-V1 resolves a Riot ID to a PUUID.
+  - VAL-CONTENT-V1 supplies character/map/act metadata.
+  - VAL-MATCH-V1 obtains matchlists/details, but requires Riot-approved Production API access and player opt-in through RSO.
+- `RIOT_API_KEY` is server-only. Never add it to frontend configuration, `NEXT_PUBLIC_*`, logs, docs, or commits.
+- The local development key was live-tested: Account-V1 and VAL-CONTENT-V1 succeeded, while VAL-MATCH-V1 returned 403 as expected for a development key.
+- No scraping fallback is used. The former op.gg adapter and saved fixtures remain only as historical regression material and are not selected by the API.
+- RSO OAuth ownership verification is a required follow-up; entering a Riot ID is not proof of account ownership.
 
 #### Valorant stats, map aggregates, and explainable ratings (US-06, US-08)
 
 API endpoints:
 
-- `POST /valorant/accounts/{account_id}/sync` — fetch profile, agent stats, and matches (queue/limit), upsert match/participant/metrics, persist a rating.
+- `POST /valorant/accounts/{account_id}/sync` — resolve the Riot profile, fetch opted-in match details (queue/limit), derive agent stats, upsert match/participant/metrics, persist a rating.
 - `GET /valorant/accounts/{account_id}/stats?queue=&agent=&map=` — summary, by-agent, by-map, by-role aggregates, and recent match log; includes `data_source_label`.
 - `GET /valorant/accounts/{account_id}/rating?queue=` — overall score, category scores, backing metrics/percentiles/weights, explanation, formula, version, benchmark note.
 - `GET /valorant/rating-config` — transparent v1 category/metric weights and reference points.
@@ -97,7 +97,7 @@ Rating engine (`api/app/services/rating.py`):
 
 #### Documentation
 
-- `docs/valorant-data-source.md` — source comparison, robots/ethics controls, fixture provenance, op.gg fragility notes.
+- `docs/valorant-data-source.md` — Riot API endpoints, key requirements, RSO consent, and current access limitations.
 - `docs/PROJECT_TRACKER.md` — updated US-02, US-04, US-05, US-06, US-08 statuses and change record.
 - `docs/commits/2026-12-16-valorant-provider-account-linking-and-explainable-ratings.md` — detailed commit report.
 
@@ -108,10 +108,11 @@ Rating engine (`api/app/services/rating.py`):
 | Existing auth/config/health/Neon auth | 8 tests (`test_auth.py`, `test_config.py`, `test_health.py`, `test_neon_auth.py`) | **PASS** |
 | Provider HTTP behavior | 4 tests: retries, robots.txt, 403/429 stop, typed errors | **PASS** |
 | Rating engine | 5 tests: interpolation/clamping, lower-is-better, validation, weights/explanations | **PASS** |
-| op.gg provider fixtures | 2 tests: real fixture parsing/aggregates + database cache | **PASS** |
+| Riot VALORANT provider | 4 tests: Account/Content/Match normalization, typed 403/404, missing-key behavior | **PASS** |
+| Historical op.gg fixture adapter | 2 tests: saved fixture parsing/aggregates + database cache; no longer active | **PASS** |
 | Riot account linking | 1 test: auth, validation, duplicate, list/filter, ownership isolation, delete | **PASS** |
-| Valorant API flow | 1 test: sync/resync, stats/filters, rating, rating config, wrong-game rejection, delete | **PASS** |
-| **Total API suite** | **21 tests** | **21 passed, 0 failed** |
+| Valorant API flow | 1 test: fixture sync/resync, stats/filters, rating, rating config, wrong-game rejection, delete | **PASS** |
+| **Total API suite** | **27 tests** | **27 passed, 0 failed** |
 | Backend Ruff lint | `python -m ruff check --select E4,E7,E9,F api/app api/tests` | **PASS** |
 | Alembic migration | `alembic upgrade head` then `alembic downgrade base` on SQLite | **PASS** |
 | Frontend lint | `npm run lint` | **PASS** |
@@ -122,10 +123,10 @@ Not yet verified live: deployed Vercel/Neon environment, Docker Compose runtime,
 
 ### 1.3 Known limitations and remaining work
 
-- op.gg server-action IDs can change when op.gg redeploys; overrides are documented in `api/.env.example`. If stats/matches calls return 502, action IDs likely need updating.
-- The scraper is unofficial public-data scraping; screenshot import (US-09) is still planned as the fallback.
+- The configured Riot development key can access Account-V1 and VAL-CONTENT-V1, but VAL-MATCH-V1 returns 403. Match-history sync remains gated until Riot approves Production API access and RSO for the product.
+- RSO sign-in, callback, secure token persistence/refresh/revocation, and PUUID ownership binding are not implemented. Riot ID entry alone does not establish ownership.
+- The former op.gg scraper is not selected in production; screenshot import (US-09) remains a separate future feature.
 - Rating reference points are configured estimates; they should be recalibrated from stored benchmark data.
-- Riot ID ownership remains unverified.
 - No per-user rate limit on sync endpoints yet.
 - Screenshot import (US-09), weakness detection (US-11), learning resources (US-12), scoreboard AI analysis (US-13), organizations/events/VOD (US-14–16), and shared League UI are not implemented yet.
 - Frontend live browser flow with Neon Auth was not exercised in this environment; local API testing uses `AUTH_PROVIDER=legacy` cookies, while the frontend uses Neon Auth and requires `AUTH_PROVIDER=neon` on the API plus matching Neon configuration.
@@ -147,7 +148,7 @@ You can run both.
 - Python 3.11 or newer (`python --version`)
 - Node.js 20 or newer (`node --version`) and npm
 - Optional: a Neon Auth project matching `frontend/.env.example` (for Path B)
-- Internet access to reach `op.gg` during sync
+- `RIOT_API_KEY` in `api/.env` for server-side Riot API calls; VAL-MATCH sync also needs Riot-approved Production access and RSO
 - Run all commands from `D:\benchmarkgg` unless a step says otherwise
 
 ### Step 1 — Configure the API environment
@@ -187,7 +188,7 @@ You can run both.
 
    Optionally set `NEON_AUTH_JWKS_URL` explicitly. If `NEON_AUTH_BASE_URL` is set, JWKS defaults to `<NEON_AUTH_BASE_URL>/.well-known/jwks.json`.
 
-   Keep `DATABASE_URL` as SQLite for a quick local test, or use the team's PostgreSQL URL if testing the shared database. Do not commit `api/.env`.
+   Keep `DATABASE_URL` as SQLite for a quick local test, or use the team's PostgreSQL URL if testing the shared database. Set `RIOT_API_KEY=<server-side Riot key>` in `api/.env`; never put it in frontend env or commit it. The current development key can test account/content endpoints only; VAL-MATCH sync needs Production+RSO approval. Do not commit `api/.env`.
 
 ### Step 2 — Install API dependencies and apply migrations
 
@@ -253,12 +254,12 @@ If this fails, confirm the API server is still running and `DATABASE_URL` is val
 5. Expand `POST /accounts`, click **Try it out**, and execute:
 
    ```json
-   {"game": "valorant", "riot_id": "foeluvhartyuann#vogue", "region": "eu", "platform": "pc"}
+   {"game": "valorant", "riot_id": "Njk#tun", "region": "eu", "platform": "pc"}
    ```
 
-   You can use any public Riot ID you want, but the sample above matches the captured fixtures. For live sync, the Riot ID must exist on op.gg.
+   Use a real Riot ID. Linking stores the supplied ID but does not yet verify ownership through Riot Sign On.
 
-   - Expected: HTTP `201`, response includes `id`, `riot_id: "foeluvhartyuann#vogue"`, `region: "eu"`, `verified: false`.
+   - Expected: HTTP `201`, response includes `id`, `riot_id`, `region: "eu"`, `verified: false`.
    - Copy the returned `id`; it is the `account_id` for the next calls.
 
 6. Expand `GET /accounts`, click **Execute**.
@@ -271,18 +272,14 @@ If this fails, confirm the API server is still running and `DATABASE_URL` is val
    {"queue": "competitive", "limit": 20}
    ```
 
-   - **Wait 10–30 seconds**; throttling intentionally spaces provider requests.
-   - Expected success: HTTP `200` with fields such as `matches_fetched` (typically up to 20), `matches_stored`, `matches_existing`, `profile_game_name`, `profile_tag_line`, `rating_overall`, `synced_at`.
-   - First sync: `matches_stored` is greater than 0. A second sync of the same account should report `matches_existing` equal to the fetched count and `matches_stored: 0`.
-   - Possible failure responses:
-     - `502`: op.gg response format/action ID changed or source unavailable. See Troubleshooting.
-     - `503`: source blocked or rate-limited the request (robots/403/429).
-     - `404`: Riot ID not found at the source.
-     - `401`: not logged in / cookie session missing; re-run registration or login in the same browser session.
+   - The API first resolves the Riot ID through Account-V1 and reads VAL-CONTENT-V1 metadata.
+   - Expected current result for an unverified linked account: HTTP `403` explaining that Riot Sign On is required; the app blocks before requesting personal match data. After RSO verification, the current development key would still receive HTTP `503` from VAL-MATCH-V1 until Production API access is approved.
+   - After Production API and RSO approval are granted and the OAuth flow is configured, expected success is HTTP `200` with `matches_fetched`, `matches_stored`, `profile_game_name`, `profile_tag_line`, and `rating_overall`.
+   - `404`: Riot ID not found. `401`: Benchmark.gg login/session missing.
 
 8. Expand `GET /valorant/accounts/{account_id}/stats`, enter `account_id`, click **Execute**.
    - Expected: HTTP `200` with:
-     - `source: "op.gg"` and a `data_source_label` mentioning op.gg.
+     - `source: "riot"` and a `data_source_label` noting Riot's official API and player opt-in.
      - `summary` containing `games`, `wins`, `losses`, `win_rate`, `acs`, `adr`, `kd_ratio`, `kast_pct`, `headshot_pct`, etc.
      - Non-empty `by_agent`, `by_map`, and `by_role` arrays.
      - `matches` array of recent match summaries.
@@ -331,7 +328,7 @@ $account = Invoke-RestMethod -Method Post -Uri http://localhost:8000/accounts `
   -ContentType 'application/json' -Body $linkBody -WebSession $apiSession
 $account.id
 
-# 4. Sync matches (takes 10-30 seconds; live op.gg required)
+# 4. Sync matches (requires Riot Production VAL-MATCH access and RSO opt-in)
 $syncBody = '{"queue":"competitive","limit":20}'
 $sync = Invoke-RestMethod -Method Post `
   -Uri "http://localhost:8000/valorant/accounts/$($account.id)/sync" `
@@ -401,21 +398,21 @@ The frontend uses Neon Managed Auth. For the dashboard to call the API successfu
 
 8. Sync the account:
    - Click **Sync** next to the linked account.
-   - Wait roughly 10–30 seconds.
+   - Wait for the Riot requests to complete; match details are fetched from the official API.
    - Expected: a green status note appears: `Synced N matches (X new, Y already stored).` (First sync usually has `Y = 0`; repeated sync has `X = 0`.)
    - Expected before first sync: the report area may show `No stored Valorant matches for this account yet. Run a sync first.` — this is normal until sync completes.
    - If sync fails, the panel shows an error message; see Troubleshooting.
 
 9. View the Valorant report below the accounts panel. Expected sections:
    - **VALORANT PERFORMANCE** header with queue, agent, and map filters.
-   - **Data source** note: "Scraped from op.gg (unofficial, public profile data)" plus the benchmark note.
+   - **Data source** note: "Official Riot Games API data (player opt-in required)" plus the benchmark note.
    - **Performance profile** panel: overall score `/ 100`, 4-axis radar chart with Mechanics, Macro, Game sense, Consistency scores, the overall explanation text, and the formula.
    - **Summary** panels: ACS, ADR, K/D, Win Rate, KAST, Headshot %, First K/D, Kill Participation, plus match/round counts.
    - **What drives each score**: four category cards. Each shows score, weight percentage, description, metric rows with values and `P##` percentiles, and an explanation sentence. Game sense and Consistency show an **Estimated category** badge.
    - **Map statistics** table: map name, games, W–L, win %, ACS, K/D, ADR.
    - **Agent statistics** list: agent name, role, games, win rate, ACS, K/D.
    - **Recent matches** table: date, map, agent, result pill, K/D/A, ACS, ADR, KAST %, HS %, FK/FD.
-   - All numbers may vary depending on the linked player's current op.gg match history.
+   - All numbers vary depending on the linked player's Riot match history and granted consent.
 
 10. Test filters:
     - Change **QUEUE** to `All stored queues` → report refreshes using all stored matches.
@@ -445,7 +442,7 @@ python -m ruff check --select E4,E7,E9,F api/app api/tests
 (Alternatively, from `api/`, run `python -m pytest tests -q`.)
 
 Expected:
-- `21 passed` (tests use in-memory SQLite and saved fixtures; no network needed).
+- `27 passed` (automated tests use in-memory SQLite and deterministic fixtures; no network needed).
 - `All checks passed!`
 
 From `D:\benchmarkgg\frontend`:
@@ -476,9 +473,9 @@ Expected: Alembic logs upgrade through `0002_provider_and_analytics`, then downg
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `503` or "data source blocked or rate-limited" | op.gg returned 403/429 or robots.txt disallowed, or repeated requests triggered rate limiting | Wait and retry later. Do not bypass limits; the client intentionally stops on 403/429. |
-| `502` "unexpected or unavailable response" during sync | op.gg server-action IDs rotated after a site deploy or response shape changed | Confirm the live site still serves the profile page; update `OPGG_VALORANT_STATS_ACTION` / `OPGG_VALORANT_MATCHES_ACTION` in `api/.env` and restart the API. Current IDs are documented in `docs/valorant-data-source.md` and `api/.env.example`. |
-| `404` "Riot ID was not found at the data source" | Riot ID does not exist on op.gg or region/name mismatch | Double-check spelling and tag; try the sample `foeluvhartyuann#vogue`. |
+| `503` during sync with Riot access message | Riot VAL-MATCH-V1 denied access to the configured key / product | Development keys cannot read player match history. Request Production API + RSO approval; do not retry or fall back to scraping. |
+| `502` during sync | Riot API network/5xx failure or unexpected response | Check Riot API status and API server logs; retry later without bypassing Riot rate limits. |
+| `404` "Riot ID was not found at the data source" | Account-V1 did not resolve the Riot ID | Double-check spelling, tag, and account routing region. |
 | `401` on `/accounts` or sync | Not signed in, cookie/session missing, or frontend/API auth mode mismatch | For Swagger/PowerShell Path A, register/login in the same session with `AUTH_PROVIDER=legacy`. For the browser Path B, set API `AUTH_PROVIDER=neon` and the same Neon URL as the frontend, then sign in again. |
 | `404` "No stored Valorant matches..." before any report | Account has not been synced yet, or filters matched nothing | Run **Sync** for that account, or clear queue/agent/map filters. |
 | `422` on linking | Riot ID is not `Name#TAG` (tag must be 2–12 alphanumeric characters), missing region, or invalid game | Use a format like `Player#EUW` and a supported game (`valorant`, `league`). |

@@ -17,7 +17,11 @@ class ProviderError(Exception):
 
 
 class ProviderBlockedError(ProviderError):
-    """Raised when a source responds with 403/429 or robots.txt forbids access."""
+    """Raised when a source responds with 429 or robots.txt forbids access."""
+
+
+class ProviderAuthorizationError(ProviderError):
+    """Raised when provider credentials or product approval do not grant access."""
 
 
 class ProviderNotFoundError(ProviderError):

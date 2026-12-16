@@ -26,8 +26,22 @@ from app.models import GameAccount, Match, MatchParticipant, MetricSnapshot, Rat
 from app.providers.base import GameProvider, NormalizedMatch
 from app.services.rating import compute_rating, percentile_from_points
 
-DATA_SOURCE_LABEL = "Scraped from op.gg (unofficial, public profile data)"
 NO_DATA_MESSAGE = "No stored Valorant matches for this account yet. Run a sync first."
+
+
+def _source_details(matches: list[NormalizedMatch]) -> tuple[str, str]:
+    providers = {match.provider.lower() for match in matches}
+    if providers == {"riot"}:
+        return "riot", "Official Riot Games API data (player opt-in required)"
+    if providers == {"opgg", "op.gg"}:
+        return "op.gg", "Legacy op.gg data captured before migration to Riot API"
+    if len(providers) > 1:
+        return "multiple", "Mixed historical and official provider data"
+    if providers:
+        provider = next(iter(providers))
+        display_provider = "op.gg" if provider == "opgg" else provider
+        return display_provider, f"Data provided by {display_provider}"
+    return "unknown", "Data source unavailable"
 
 
 class NoMatchDataError(Exception):
@@ -203,15 +217,6 @@ async def sync_valorant_account(
         platform=account.platform,
     )
     character_roles = profile.metadata.get("character_roles") or {}
-    await provider.fetch_agent_or_champion_stats(
-        account.game_name,
-        account.tag_line,
-        queue=queue,
-        season_id=profile.season_id,
-        character_names=profile.character_names,
-        character_roles=character_roles,
-        db=db,
-    )
     effective_queue = queue
     matches = await provider.fetch_matches(
         account.game_name,
@@ -222,6 +227,8 @@ async def sync_valorant_account(
         map_names=profile.map_names,
         character_roles=character_roles,
         db=db,
+        region=account.region,
+        platform=account.platform,
     )
     if not matches and effective_queue.lower() == "competitive":
         # Unranked accounts (e.g. only unrated/swiftplay games) return no
@@ -236,6 +243,8 @@ async def sync_valorant_account(
             map_names=profile.map_names,
             character_roles=character_roles,
             db=db,
+            region=account.region,
+            platform=account.platform,
         )
 
     new_match_count = 0
@@ -288,10 +297,11 @@ def get_valorant_stats(
     if not matches:
         raise NoMatchDataError(NO_DATA_MESSAGE)
     summary = compute_summary(matches)
+    source, data_source_label = _source_details(matches)
     return ValorantStatsResponse(
         account_id=account.id,
-        source="op.gg",
-        data_source_label=DATA_SOURCE_LABEL,
+        source=source,
+        data_source_label=data_source_label,
         fetched_at=datetime.now(timezone.utc),
         filters={
             "queue": queue,
@@ -317,6 +327,7 @@ def get_valorant_rating(
         raise NoMatchDataError(NO_DATA_MESSAGE)
     summary = compute_summary(matches)
     result = compute_rating(rating_metrics_from_summary(summary), VALORANT_RATING_CONFIG)
+    _source, data_source_label = _source_details(matches)
     scope = f"valorant:{(queue or 'all').lower()}"
     save_rating(db, account.id, scope, result)
     return ValorantRatingResponse(
@@ -328,7 +339,7 @@ def get_valorant_rating(
         formula=str(result["formula"]),
         version=str(result["version"]),
         source=str(result["source"]),
-        data_source_label=DATA_SOURCE_LABEL,
+        data_source_label=data_source_label,
         benchmark_note=str(result["benchmark_note"]),
         generated_at=datetime.now(timezone.utc),
     )
