@@ -2,11 +2,12 @@ import Link from "next/link";
 
 type AuthShellProps = {
   children: React.ReactNode;
-  mode: "login" | "register";
+  mode: "login" | "register" | "verify";
 };
 
 export default function AuthShell({ children, mode }: AuthShellProps) {
   const isLogin = mode === "login";
+  const isRegister = mode === "register";
 
   return (
     <main className="auth-page">
@@ -20,11 +21,19 @@ export default function AuthShell({ children, mode }: AuthShellProps) {
       <div className="auth-layout">
         <section className="auth-aside">
           <p className="eyebrow"><span className="status-dot" /> YOUR GAME, IN FOCUS</p>
-          <h1>{isLogin ? "Welcome back to your next level." : "Make every match part of your progress."}</h1>
+          <h1>
+            {isLogin
+              ? "Welcome back to your next level."
+              : isRegister
+                ? "Make every match part of your progress."
+                : "One quick step to activate your account."}
+          </h1>
           <p>
             {isLogin
               ? "Pick up where you left off. Your progress is waiting."
-              : "Start with a player profile built around the way you want to grow."}
+              : isRegister
+                ? "Start with a player profile built around the way you want to grow."
+                : "Confirm your email so your progress stays tied to you."}
           </p>
           <div className="aside-accent">
             <span className="aside-accent-number">B.</span>
@@ -33,9 +42,19 @@ export default function AuthShell({ children, mode }: AuthShellProps) {
         </section>
         <section className="auth-panel" aria-labelledby="auth-title">
           <div className="auth-panel-heading">
-            <span className="panel-step">{isLogin ? "GOOD TO SEE YOU" : "YOUR FIRST STEP"}</span>
-            <h2 id="auth-title">{isLogin ? "Log in" : "Create your account"}</h2>
-            <p>{isLogin ? "Enter your details to continue." : "A few details, then you’re on your way."}</p>
+            <span className="panel-step">
+              {isLogin ? "GOOD TO SEE YOU" : isRegister ? "YOUR FIRST STEP" : "ONE LAST STEP"}
+            </span>
+            <h2 id="auth-title">
+              {isLogin ? "Log in" : isRegister ? "Create your account" : "Verify your email"}
+            </h2>
+            <p>
+              {isLogin
+                ? "Enter your details to continue."
+                : isRegister
+                  ? "A few details, then you’re on your way."
+                  : "Enter the code from your inbox or open the verification link."}
+            </p>
           </div>
           {children}
           <p className="auth-switch">
