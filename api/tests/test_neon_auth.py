@@ -108,44 +108,6 @@ def test_auth_me_accepts_neon_bearer_token(monkeypatch) -> None:
         Base.metadata.drop_all(bind=engine)
 
 
-def test_neon_bearer_token_reconciles_existing_user_by_email(monkeypatch) -> None:
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
-    Base.metadata.create_all(bind=engine)
-    SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
-
-    token, jwks, neon_user_id = create_neon_token()
-    legacy_user_id = str(uuid4())
-    from app.models import User
-
-    with SessionLocal() as db:
-        db.add(
-            User(
-                id=legacy_user_id,
-                email="neon@example.com",
-                password_hash="legacy-hash",
-                role="pro",
-                email_verified=False,
-            )
-        )
-        db.commit()
-
-    monkeypatch.setattr(deps, "AUTH_PROVIDER", "neon")
-    monkeypatch.setattr(deps, "get_neon_jwks", lambda: jwks)
-
-    with SessionLocal() as db:
-        class Request:
-            headers = {"Authorization": f"Bearer {token}"}
-
-        user = deps.get_neon_current_user(Request(), db)
-
-        assert user.id == legacy_user_id
-        assert user.id != neon_user_id
-        assert user.email == "neon@example.com"
-        assert user.role == "pro"
-
-    Base.metadata.drop_all(bind=engine)
-
-
 def test_neon_bearer_token_requires_authorization_header(monkeypatch) -> None:
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
     Base.metadata.create_all(bind=engine)

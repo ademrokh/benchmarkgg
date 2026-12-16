@@ -5,7 +5,6 @@ import httpx
 import jwt
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import (
@@ -53,7 +52,7 @@ def get_neon_current_user(request: Request, db: Session) -> User:
             token,
             signing_key.key,
             algorithms=["EdDSA"],
-            options={"require": ["sub", "exp", "iat"], "verify_aud": False},
+            options={"require": ["sub", "exp", "iat"]},
         )
     except (jwt.InvalidTokenError, jwt.PyJWTError, KeyError) as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated.") from exc
@@ -64,10 +63,6 @@ def get_neon_current_user(request: Request, db: Session) -> User:
     role = claim_role if claim_role in {Role.PRO.value, Role.COACH.value, Role.ORG.value} else Role.CASUAL.value
 
     user = db.scalar(select(User).where(User.id == neon_user_id))
-    if user is None and email:
-        # Reconcile accounts created before Neon Auth (or with a rotated provider subject)
-        # by matching the verified email instead of violating the unique email constraint.
-        user = db.scalar(select(User).where(User.email == email))
     if user is None:
         if not email:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Neon auth did not provide an email.")
@@ -79,18 +74,8 @@ def get_neon_current_user(request: Request, db: Session) -> User:
             email_verified=bool(claims.get("emailVerified", claims.get("email_verified", False))),
         )
         db.add(user)
-        try:
-            db.commit()
-        except IntegrityError:
-            db.rollback()
-            user = db.scalar(select(User).where(User.email == email))
-            if user is None:
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="Could not resolve the Neon Auth user.",
-                ) from None
-        else:
-            db.refresh(user)
+        db.commit()
+        db.refresh(user)
     return user
 
 

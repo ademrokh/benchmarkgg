@@ -1,17 +1,15 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { authClient } from "../../lib/auth/client";
-import {
-  getAuthErrorMessage,
-  isAuthApiError,
-  isEmailNotVerifiedError,
-} from "../../lib/auth/errors";
 
 type AuthMode = "login" | "register";
 type AuthFormProps = { mode: AuthMode };
+
+function getErrorMessage(error: { message?: string } | null, fallback: string) {
+  return error?.message ?? fallback;
+}
 
 export default function AuthForm({ mode }: AuthFormProps) {
   const router = useRouter();
@@ -19,13 +17,11 @@ export default function AuthForm({ mode }: AuthFormProps) {
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const [unverifiedEmail, setUnverifiedEmail] = useState("");
   const isRegister = mode === "register";
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
-    setUnverifiedEmail("");
     setSubmitting(true);
 
     try {
@@ -38,30 +34,18 @@ export default function AuthForm({ mode }: AuthFormProps) {
         : await authClient.signIn.email({ email, password });
 
       if (result.error) {
-        if (isEmailNotVerifiedError(result.error)) {
-          setUnverifiedEmail(email);
-        }
-        setError(getAuthErrorMessage(result.error, "We couldn’t complete that request. Please try again."));
+        setError(getErrorMessage(result.error, "We couldn’t complete that request. Please try again."));
         setSubmitting(false);
         return;
       }
 
       if (isRegister && result.data?.user && !result.data.user.emailVerified) {
-        router.push(`/verify-email?email=${encodeURIComponent(email)}&sent=1`);
+        setError("Account created. Check your email for the verification code or link.");
+        setSubmitting(false);
         return;
       }
-    } catch (caughtError) {
-      if (isEmailNotVerifiedError(caughtError)) {
-        setUnverifiedEmail(email);
-      }
-      setError(
-        getAuthErrorMessage(
-          caughtError,
-          isAuthApiError(caughtError)
-            ? "We couldn’t complete that request. Please try again."
-            : "Could not reach Neon Auth. Check your authentication configuration and try again.",
-        ),
-      );
+    } catch {
+      setError("Could not reach Neon Auth. Check your authentication configuration and try again.");
       setSubmitting(false);
       return;
     }
@@ -98,19 +82,7 @@ export default function AuthForm({ mode }: AuthFormProps) {
         />
         {isRegister && <small>Use at least 12 characters.</small>}
       </label>
-      {error && (
-        <p className="form-error" role="alert">
-          {error}
-          {unverifiedEmail && (
-            <>
-              {" "}
-              <Link className="text-link" href={`/verify-email?email=${encodeURIComponent(unverifiedEmail)}`}>
-                Enter your verification code
-              </Link>
-            </>
-          )}
-        </p>
-      )}
+      {error && <p className="form-error" role="alert">{error}</p>}
       <button className="button button-purple form-submit" disabled={submitting} type="submit">
         {submitting ? "Please wait…" : isRegister ? "Create account" : "Log in"}
         {!submitting && <span aria-hidden="true">→</span>}
