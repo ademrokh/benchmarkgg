@@ -2,19 +2,13 @@
 
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
+import { authClient } from "../../lib/auth/client";
 
 type AuthMode = "login" | "register";
 type AuthFormProps = { mode: AuthMode };
 
-type ApiError = { detail?: string | Array<{ msg?: string }> };
-
-const apiBaseUrl = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/+$/, "");
-
-function getErrorMessage(payload: ApiError | null, fallback: string) {
-  const detail = payload?.detail;
-  if (typeof detail === "string") return detail;
-  if (Array.isArray(detail)) return detail.map((item) => item.msg).filter(Boolean).join(" ");
-  return fallback;
+function getErrorMessage(error: { message?: string } | null, fallback: string) {
+  return error?.message ?? fallback;
 }
 
 export default function AuthForm({ mode }: AuthFormProps) {
@@ -30,31 +24,28 @@ export default function AuthForm({ mode }: AuthFormProps) {
     setError("");
     setSubmitting(true);
 
-    let response: Response;
     try {
-      response = await fetch(`${apiBaseUrl}/auth/${isRegister ? "register" : "login"}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ email, password }),
-      });
-    } catch {
-      setError("Could not reach the local API. Start the FastAPI service and try again.");
-      setSubmitting(false);
-      return;
-    }
+      const result = isRegister
+        ? await authClient.signUp.email({
+            email,
+            password,
+            name: email.split("@")[0] || email,
+          })
+        : await authClient.signIn.email({ email, password });
 
-    let payload: ApiError | null = null;
-    try {
-      payload = (await response.json()) as ApiError;
-    } catch {
-      setError("The API returned an unreadable response. Please try again.");
-      setSubmitting(false);
-      return;
-    }
+      if (result.error) {
+        setError(getErrorMessage(result.error, "We couldn’t complete that request. Please try again."));
+        setSubmitting(false);
+        return;
+      }
 
-    if (!response.ok) {
-      setError(getErrorMessage(payload, "We couldn’t complete that request. Please try again."));
+      if (isRegister && result.data?.user && !result.data.user.emailVerified) {
+        setError("Account created. Check your email for the verification code or link.");
+        setSubmitting(false);
+        return;
+      }
+    } catch {
+      setError("Could not reach Neon Auth. Check your authentication configuration and try again.");
       setSubmitting(false);
       return;
     }

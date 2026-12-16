@@ -7,9 +7,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import (
+    API_PUBLIC_URL,
     ACCESS_COOKIE,
     ACCESS_TOKEN_MINUTES,
     COOKIE_SECURE,
+    COOKIE_SAMESITE,
+    ENVIRONMENT,
     JWT_SECRET_KEY,
     REFRESH_COOKIE,
     REFRESH_TOKEN_DAYS,
@@ -39,7 +42,7 @@ def set_auth_cookies(response: Response, user: User, refresh_token: str) -> None
         max_age=ACCESS_TOKEN_MINUTES * 60,
         httponly=True,
         secure=COOKIE_SECURE,
-        samesite="lax",
+        samesite=COOKIE_SAMESITE,
         path="/",
     )
     response.set_cookie(
@@ -48,7 +51,7 @@ def set_auth_cookies(response: Response, user: User, refresh_token: str) -> None
         max_age=REFRESH_TOKEN_DAYS * 24 * 60 * 60,
         httponly=True,
         secure=COOKIE_SECURE,
-        samesite="lax",
+        samesite=COOKIE_SAMESITE,
         path="/auth",
     )
 
@@ -85,8 +88,11 @@ def register(
     issue_auth_session(response, user, db)
 
     verification_token = create_email_verification_token(user)
-    verification_url = f"http://localhost:8000/auth/verify-email?token={verification_token}"
-    logger.info("Email verification link for %s: %s", user.email, verification_url)
+    verification_url = f"{API_PUBLIC_URL}/auth/verify-email?token={verification_token}"
+    if ENVIRONMENT == "development":
+        logger.info("Email verification link for %s: %s", user.email, verification_url)
+    else:
+        logger.info("Email verification requested for %s; email delivery is not configured.", user.email)
     return user
 
 
@@ -150,8 +156,20 @@ def logout(
             session.revoked_at = datetime.now(timezone.utc)
             db.commit()
 
-    response.delete_cookie(key=ACCESS_COOKIE, path="/", httponly=True, secure=COOKIE_SECURE, samesite="lax")
-    response.delete_cookie(key=REFRESH_COOKIE, path="/auth", httponly=True, secure=COOKIE_SECURE, samesite="lax")
+    response.delete_cookie(
+        key=ACCESS_COOKIE,
+        path="/",
+        httponly=True,
+        secure=COOKIE_SECURE,
+        samesite=COOKIE_SAMESITE,
+    )
+    response.delete_cookie(
+        key=REFRESH_COOKIE,
+        path="/auth",
+        httponly=True,
+        secure=COOKIE_SECURE,
+        samesite=COOKIE_SAMESITE,
+    )
     response.status_code = status.HTTP_204_NO_CONTENT
     return response
 

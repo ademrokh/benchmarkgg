@@ -1,9 +1,56 @@
-.vscode
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
 
-# Local environment files
+# Local environment and secrets
 .env
 .env.*
 !.env.example
-.neon
+**/.env
+**/.env.*
+!**/.env.example
+
+# Python
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*.db
+*.sqlite
+*.sqlite3
+.pytest_cache/
+.ruff_cache/
+
+# JavaScript dependencies and build output
 node_modules/
-.env.local
+**/node_modules/
+.next/
+**/.next/
+out/
+**/out/
+build/
+**/build/
+coverage/
+**/coverage/
+*.tsbuildinfo
+.vercel/
+**/.vercel/
+
+# Local tool and deployment state
+.neon
+**/.neon/
+.pnp/
+.pnp.*
+
+# Logs and certificates
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.pem
+
+ignore.*

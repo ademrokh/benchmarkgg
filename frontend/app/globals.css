@@ -2,12 +2,15 @@
 
 :root {
   color-scheme: light;
-  --purple: #6c3baa;
-  --orange: #cd6b32;
+  --purple: #542b78;
+  --purple-royal: #4d2173;
+  --gold: #c8aa64;
+  --gold-soft: #e4d3a1;
+  --orange: var(--gold);
   --green: #32cd6b;
-  --black: #000000;
+  --black: #17131c;
   --white: #ffffff;
-  --paper: #f7f5f9;
+  --paper: #fbfafc;
   --line: rgba(0, 0, 0, 0.12);
   --font-sans: Arial, Helvetica, sans-serif;
 }
@@ -56,7 +59,7 @@ input {
 a:focus-visible,
 button:focus-visible,
 input:focus-visible {
-  outline: 3px solid var(--orange);
+  outline: 3px solid var(--gold);
   outline-offset: 3px;
 }
 
@@ -97,7 +100,7 @@ input:focus-visible {
   height: 31px;
   place-items: center;
   border-radius: 9px 3px 9px 3px;
-  background: var(--purple);
+  background: var(--purple-royal);
   color: var(--white);
   font-size: 17px;
   font-weight: 900;
@@ -159,7 +162,7 @@ input:focus-visible {
 }
 
 .button-purple {
-  background: var(--purple);
+  background: var(--purple-royal);
   color: var(--white);
 }
 
@@ -247,7 +250,7 @@ input:focus-visible {
 .note-line {
   width: 28px;
   height: 2px;
-  background: var(--orange);
+  background: var(--gold);
 }
 
 .hero-note p {
@@ -269,7 +272,7 @@ input:focus-visible {
   z-index: -1;
   inset: 3% 3% 4% 5%;
   border-radius: 50%;
-  background: radial-gradient(ellipse, rgba(108, 59, 170, 0.13), transparent 68%);
+  background: radial-gradient(ellipse, rgba(77, 33, 115, 0.14), transparent 68%);
 }
 
 .art-card {
@@ -357,7 +360,7 @@ input:focus-visible {
   height: 37px;
   place-items: center;
   border-radius: 50%;
-  background: var(--orange);
+  background: var(--gold-soft);
   color: var(--black);
   font-size: 11px;
   font-weight: 900;
@@ -425,9 +428,9 @@ input:focus-visible {
   width: 75px;
   height: 75px;
   place-content: center;
-  border: 1px solid var(--purple);
+  border: 1px solid var(--gold);
   border-radius: 50%;
-  color: var(--purple);
+  color: var(--gold);
   font-size: 8px;
   font-weight: 900;
   line-height: 1.35;
@@ -480,14 +483,14 @@ input:focus-visible {
   height: 28px;
   place-items: center;
   border-radius: 6px;
-  background: var(--purple);
+  background: var(--purple-royal);
   color: var(--white);
   font-size: 10px;
   font-weight: 900;
 }
 
 .highlight-card:nth-child(2) .highlight-number {
-  background: var(--orange);
+  background: var(--gold);
   color: var(--black);
 }
 
@@ -572,7 +575,7 @@ input:focus-visible {
   overflow: hidden;
   padding: 46px 42px;
   border-radius: 12px;
-  background: var(--purple);
+  background: var(--purple-royal);
   color: var(--white);
 }
 
@@ -634,7 +637,7 @@ input:focus-visible {
 }
 
 .panel-step {
-  color: var(--orange);
+  color: var(--gold);
   font-size: 9px;
   font-weight: 900;
   letter-spacing: 0.16em;
@@ -702,8 +705,8 @@ input:focus-visible {
 .form-error {
   margin: 0;
   padding: 11px 12px;
-  border-left: 3px solid var(--orange);
-  background: rgba(205, 107, 50, 0.12);
+  border-left: 3px solid var(--gold);
+  background: rgba(200, 170, 100, 0.14);
   color: var(--black);
   font-size: 12px;
   line-height: 1.5;

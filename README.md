@@ -7,12 +7,11 @@ Benchmark.gg is a performance-analysis platform for competitive players and coac
 The current foundation includes:
 
 - A custom Next.js landing page
-- Registration and login flows
-- HTTP-only access and refresh cookies
-- Automatic refresh-token rotation
+- Neon Managed Auth registration and login flows
+- Neon HTTP-only session cookies
 - A protected starter player dashboard
-- A local FastAPI service with SQLite storage
-- Email-verification link generation for local development
+- A FastAPI service for application APIs, analytics, AI tools, and dual-mode authentication
+- Local SQLite and production-ready Neon PostgreSQL database support
 
 Match ingestion and full analytics features are still being built.
 
@@ -47,10 +46,11 @@ uvicorn app.main:app --reload --env-file .env
 ```
 
 The Neon connection strings are stored in the ignored `api/.env` file for the
-FastAPI service. If `api/.env` does not exist yet, the copy command creates it
-from the SQLite example; otherwise it preserves the existing Neon URLs.
-Before starting the API, set `JWT_SECRET_KEY` in `api/.env` to a random secret
-of at least 32 characters.
+FastAPI service. If `api/.env` does not exist yet, copy `.env.example`.
+For local FastAPI-only auth, `AUTH_PROVIDER=legacy` is the default. To test
+Neon bearer JWT verification, set `AUTH_PROVIDER=neon` and configure
+`NEON_AUTH_BASE_URL` or `NEON_AUTH_JWKS_URL`. Set a unique `JWT_SECRET_KEY`
+for the legacy auth path.
 
 The API is available at [http://localhost:8000](http://localhost:8000), with interactive Swagger documentation at [http://localhost:8000/docs](http://localhost:8000/docs).
 
@@ -66,11 +66,45 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
-The frontend expects the API at `http://localhost:8000` by default. To use another API address, create `frontend/.env.local`:
+The frontend expects the API at `http://localhost:8000` by default. Create `frontend/.env.local`:
 
 ```dotenv
 NEXT_PUBLIC_API_URL=http://localhost:8000
+NEON_AUTH_BASE_URL=https://your-neon-auth-url.neonauth.aws.neon.tech/neondb/auth
+NEON_AUTH_COOKIE_SECRET=<generated-random-secret-at-least-32-characters>
 ```
+
+### Run the full development stack with Docker Compose
+
+From the repository root:
+
+```powershell
+docker compose up --build
+```
+
+This starts PostgreSQL, runs the API migration, and starts the API and frontend at
+`http://localhost:8000` and `http://localhost:3000`. The default Compose credentials
+and JWT secret are for local development only.
+
+### Production deployment
+
+Deploy `frontend/` to Vercel and set `NEXT_PUBLIC_API_URL` in Vercel to the deployed
+FastAPI origin, for example `https://benchmarkgg-api.example.com`. The API host must
+allow that exact Vercel origin through `CORS_ORIGINS`, and it must run with
+`COOKIE_SECURE=true` and `COOKIE_SAMESITE=none`.
+
+In the Vercel project settings, use `frontend` as the root directory. Vercel should
+use the Next.js framework preset and run `npm ci`, `npm run build`, and the repository's
+configured output directory. Set `NEON_AUTH_BASE_URL` and `NEON_AUTH_COOKIE_SECRET`
+from the linked Neon branch. Preview deployments need their exact `*.vercel.app` origin
+added to Neon trusted domains and API `CORS_ORIGINS` if they are expected to authenticate.
+
+Deploy the API container separately through a container host such as Render. Use Neon
+Postgres in production, set `DATABASE_URL`, `JWT_SECRET_KEY`, `API_PUBLIC_URL`,
+`CORS_ORIGINS`, `COOKIE_SECURE`, and `COOKIE_SAMESITE`, and run migrations before the
+API starts. Set `AUTH_PROVIDER=neon` and `NEON_AUTH_BASE_URL` on the API when protected
+routes must accept Neon-issued bearer JWTs. The default `AUTH_PROVIDER=legacy` keeps
+existing FastAPI HS256 cookie authentication during migration.
 
 ## Development checks
 
@@ -80,6 +114,11 @@ Run API tests:
 cd api
 pytest
 ```
+
+The API CI lint check uses Ruff and can be installed with
+`python -m pip install -r api/requirements-dev.txt` from the repository root.
+The frontend checks are `npm run lint`, `npm run typecheck`, and `npm run build`
+from `frontend/`.
 
 Run frontend lint and production build checks:
 

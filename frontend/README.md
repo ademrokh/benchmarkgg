@@ -17,11 +17,27 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## API configuration
 
-The frontend uses `http://localhost:8000` by default. To point it at another API, add `NEXT_PUBLIC_API_URL` to `.env.local`:
+The frontend uses `http://localhost:8000` by default. Copy `.env.example` to
+`.env.local` and set local values:
 
 ```dotenv
 NEXT_PUBLIC_API_URL=http://localhost:8000
+NEON_AUTH_BASE_URL=https://your-neon-auth-url.neonauth.aws.neon.tech/neondb/auth
+NEON_AUTH_COOKIE_SECRET=<generated-secret-at-least-32-characters>
 ```
+
+For Vercel, set `NEXT_PUBLIC_API_URL` in the Vercel project environment to the deployed
+FastAPI origin. Use a Production value for `https://...` and a Preview value only for
+preview API routing that you intentionally support.
+
+Set `NEON_AUTH_BASE_URL` and `NEON_AUTH_COOKIE_SECRET` in Vercel for Managed Neon Auth.
+Add the exact Vercel production and preview domains to Neon Managed Auth trusted domains.
+Configure the FastAPI `CORS_ORIGINS` to include the exact frontend origins that should
+call protected API routes.
+
+In Vercel project settings, set the Root Directory to `frontend`, select the Next.js
+framework preset, and keep `.env.example` as a local template rather than as deployed
+configuration.
 
 Restart the development server after changing environment variables.
 
@@ -39,7 +55,7 @@ service rather than connecting directly to Postgres.
 | `/login` | Sign in |
 | `/dashboard` | Protected profile view |
 
-The dashboard calls `/auth/me` and attempts `/auth/refresh` once when the access cookie is missing or expired. Logout revokes the refresh session and clears the authentication cookies.
+The dashboard reads and signs out through the Neon session. If the Neon SDK exposes an access token, the dashboard forwards it to protected FastAPI routes as `Authorization: Bearer <token>` while the API uses `AUTH_PROVIDER=neon`.
 
 ## Commands
 

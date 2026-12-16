@@ -41,6 +41,13 @@ def test_registration_login_refresh_and_logout(caplog) -> None:
             assert created.json()["role"] == "casual"
             assert created.json()["email_verified"] is False
             assert client.cookies.get("benchmark_access")
+            cookie_headers = created.headers.get_list("set-cookie")
+            assert any(
+                header.startswith("benchmark_access=")
+                and "HttpOnly" in header
+                and "SameSite=lax" in header
+                for header in cookie_headers
+            )
             old_refresh_token = client.cookies.get("benchmark_refresh")
 
             current_user = client.get("/auth/me")

@@ -1,6 +1,6 @@
 # Benchmark.gg API
 
-The Benchmark.gg API is a standalone FastAPI service that provides account registration, authentication, session refresh, logout, and the protected current-user endpoint.
+The Benchmark.gg API is a standalone FastAPI service for application APIs, health checks, analytics, AI tools, and dual-mode authentication through legacy FastAPI sessions or Neon-issued bearer JWTs.
 
 ## Run locally
 
@@ -25,10 +25,28 @@ Configure the service through `api/.env`:
 | --- | --- | --- |
 | `DATABASE_URL` | `sqlite:///./benchmarkgg.db` | SQLAlchemy database connection |
 | `JWT_SECRET_KEY` | placeholder in `.env.example` | Signs access and email-verification JWTs |
-| `COOKIE_SECURE` | `false` | Enables the `Secure` cookie attribute for HTTPS deployments |
-| `FRONTEND_ORIGINS` | local frontend origins | Comma-separated credentialed CORS origins |
+| `ENVIRONMENT` | `development` | Enables production cookie defaults and suppresses verification-token URLs in logs |
+| `API_PUBLIC_URL` | `http://localhost:8000` | Public API base used when forming local verification links |
+| `COOKIE_SECURE` | `false` locally, `true` in production | Enables the `Secure` cookie attribute |
+| `COOKIE_SAMESITE` | `lax` locally, `none` in production | Cookie cross-site behavior; `none` requires `COOKIE_SECURE=true` |
+| `CORS_ORIGINS` | local frontend origins | Comma-separated credentialed CORS origins; `FRONTEND_ORIGINS` remains a compatibility fallback |
+| `AUTH_PROVIDER` | `legacy` | `legacy` accepts FastAPI cookies; `neon` accepts Neon bearer JWTs |
+| `NEON_AUTH_BASE_URL` | unset | Managed Neon Auth URL; required when `AUTH_PROVIDER=neon` |
+| `NEON_AUTH_JWKS_URL` | `<NEON_AUTH_BASE_URL>/.well-known/jwks.json` | Optional explicit JWKS endpoint override |
 
-Set `JWT_SECRET_KEY` to a unique random value of at least 32 characters.
+Set `JWT_SECRET_KEY` to a unique random value of at least 32 characters for legacy authentication. Production
+requires `ENVIRONMENT=production`, `COOKIE_SECURE=true`, and `COOKIE_SAMESITE=none`.
+Set `CORS_ORIGINS` to the exact Vercel frontend origin or origins, for example
+`https://benchmarkgg.vercel.app`. Add preview origins explicitly only where preview
+authentication is required. Set `API_PUBLIC_URL` to the deployed API public origin.
+Verification email delivery is not configured; only development logs the generated link.
+
+## Vercel frontend deployment
+
+Deploy the sibling `frontend/` directory as a Vercel Next.js project. Configure
+`NEXT_PUBLIC_API_URL` in Vercel as the browser-visible API base URL. Do not place
+Neon/Postgres credentials or JWT secrets in Vercel environment variables, because
+Next.js exposes values prefixed with `NEXT_PUBLIC_` to the browser.
 
 ## Database
 
@@ -57,7 +75,7 @@ alembic revision --autogenerate -m "describe the change"
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/health` | API health check |
+| `GET` | `/health` | API and database health check; returns 503 when the database probe fails |
 | `POST` | `/auth/register` | Create a casual account |
 | `POST` | `/auth/login` | Start an authenticated session |
 | `POST` | `/auth/refresh` | Rotate the refresh session |
@@ -69,13 +87,13 @@ Registration and login are limited to five requests per minute per client IP.
 
 ## Authentication behavior
 
-- Public registration creates a `casual` account; elevated roles are not self-selectable.
-- Passwords are hashed with Argon2.
-- Access cookies expire after 15 minutes.
-- Refresh sessions rotate and expire after seven days.
-- Cookies are HTTP-only and use `SameSite=Lax`.
-- Set `COOKIE_SECURE=true` when serving the API over HTTPS.
-- Email-verification links are logged locally and expire after 24 hours.
+> The Next.js frontend uses Neon Managed Better Auth. Set `AUTH_PROVIDER=neon` on FastAPI to verify Neon EdDSA bearer JWTs through the Neon JWKS endpoint. `AUTH_PROVIDER=legacy` preserves the existing FastAPI HS256 cookie auth during migration.
+
+- In `legacy` mode, public registration creates a `casual` account and passwords are hashed with Argon2.
+- In `neon` mode, sign-up and password management remain in Neon Managed Auth.
+- Legacy access cookies expire after 15 minutes and refresh sessions rotate and expire after seven days.
+- Cookies are HTTP-only; local development uses `SameSite=Lax`, while production defaults to `Secure` and `SameSite=None` for cross-site frontend/API deployments.
+- Email-verification links expire after 24 hours and are logged only in development. A production email delivery provider remains unconfigured.
 
 ## Tests
 
@@ -84,3 +102,6 @@ Run the API test suite from this directory:
 ```powershell
 pytest
 ```
+
+Run the full development stack from the repository root with `docker compose up --build`.
+Docker Compose and the remote deployment platform were not verified as part of this change.

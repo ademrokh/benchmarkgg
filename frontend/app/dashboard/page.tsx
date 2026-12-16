@@ -3,29 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { authClient } from "../../lib/auth/client";
 
-type User = { email: string; role: string; email_verified: boolean };
+type User = { email: string; emailVerified: boolean; role?: string };
 
 const apiBaseUrl = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/+$/, "");
-
-async function loadCurrentUser() {
-  const request = () => fetch(`${apiBaseUrl}/auth/me`, { credentials: "include", cache: "no-store" });
-  let response = await request();
-
-  if (response.status === 401) {
-    const refreshed = await fetch(`${apiBaseUrl}/auth/refresh`, {
-      method: "POST",
-      credentials: "include",
-      cache: "no-store",
-    });
-    if (!refreshed.ok) return null;
-    response = await request();
-  }
-
-  if (response.status === 401) return null;
-  if (!response.ok) throw new Error("The API could not load your account.");
-  return (await response.json()) as User;
-}
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -34,26 +16,47 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    loadCurrentUser()
-      .then((currentUser) => {
-        if (!currentUser) {
+    authClient
+      .getSession()
+      .then(async (result) => {
+        if (result.error || !result.data?.session) {
           router.replace("/login");
           return;
         }
-        setUser(currentUser);
+
+        const sessionUser = result.data.user;
+        const session = result.data.session as typeof result.data.session & { access_token?: string };
+
+        if (session.access_token) {
+          const apiResponse = await fetch(`${apiBaseUrl}/auth/me`, {
+            headers: { Authorization: `Bearer ${session.access_token}` },
+            cache: "no-store",
+          });
+
+          if (apiResponse.ok) {
+            const apiUser = (await apiResponse.json()) as { role?: string };
+            setUser({
+              email: sessionUser.email,
+              emailVerified: sessionUser.emailVerified,
+              role: apiUser.role,
+            });
+            return;
+          }
+        }
+
+        setUser({
+          email: sessionUser.email,
+          emailVerified: sessionUser.emailVerified,
+        });
       })
-      .catch(() => setError("Could not connect to the local API. Check that the FastAPI service is running."))
+      .catch(() => setError("Could not connect to Neon Auth. Check the authentication configuration."))
       .finally(() => setLoading(false));
   }, [router]);
 
   async function logOut() {
     setError("");
     try {
-      const response = await fetch(`${apiBaseUrl}/auth/logout`, {
-        method: "POST",
-        credentials: "include",
-      });
-      if (!response.ok) throw new Error("The API could not end your session.");
+      await authClient.signOut();
       router.replace("/login");
     } catch {
       setError("We couldn’t log you out. Check the API connection and try again.");
@@ -90,8 +93,8 @@ export default function DashboardPage() {
         <p className="dashboard-intro">Your account is ready. This is the starting line for your performance profile.</p>
         <dl className="profile-details">
           <div><dt>EMAIL</dt><dd>{user.email}</dd></div>
-          <div><dt>ACCOUNT TYPE</dt><dd>{user.role}</dd></div>
-          <div><dt>EMAIL STATUS</dt><dd>{user.email_verified ? "Verified" : "Verification link logged by local API"}</dd></div>
+          <div><dt>ACCOUNT TYPE</dt><dd>{user.role ?? "Neon Auth account"}</dd></div>
+          <div><dt>EMAIL STATUS</dt><dd>{user.emailVerified ? "Verified" : "Verification required"}</dd></div>
         </dl>
         {error && <p className="form-error" role="alert">{error}</p>}
         <Link className="button button-green" href="/">Explore Benchmark <span aria-hidden="true">→</span></Link>

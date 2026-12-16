@@ -1,20 +1,91 @@
 from collections.abc import Callable
+from functools import lru_cache
 
+import httpx
 import jwt
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.config import ACCESS_COOKIE, JWT_SECRET_KEY
+from app.core.config import (
+    ACCESS_COOKIE,
+    AUTH_PROVIDER,
+    JWT_SECRET_KEY,
+    NEON_AUTH_JWKS_URL,
+)
 from app.core.database import get_db
 from app.models import User
 from app.schemas import Role
+
+
+@lru_cache(maxsize=1)
+def get_neon_jwks() -> dict:
+    if not NEON_AUTH_JWKS_URL:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Neon auth is not configured.")
+
+    try:
+        response = httpx.get(NEON_AUTH_JWKS_URL, timeout=5.0)
+        response.raise_for_status()
+        jwks = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Neon auth is unavailable.") from exc
+
+    if not isinstance(jwks, dict) or not isinstance(jwks.get("keys"), list):
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Neon auth JWKS is invalid.")
+    return jwks
+
+
+def get_neon_current_user(request: Request, db: Session) -> User:
+    authorization = request.headers.get("Authorization", "")
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated.")
+
+    token = authorization.removeprefix("Bearer ").strip()
+    if not token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated.")
+
+    try:
+        unverified_header = jwt.get_unverified_header(token)
+        jwks = jwt.PyJWKSet.from_dict(get_neon_jwks())
+        signing_key = jwks[unverified_header.get("kid")]
+        claims = jwt.decode(
+            token,
+            signing_key.key,
+            algorithms=["EdDSA"],
+            options={"require": ["sub", "exp", "iat"]},
+        )
+    except (jwt.InvalidTokenError, jwt.PyJWTError, KeyError) as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated.") from exc
+
+    neon_user_id = str(claims["sub"])
+    email = str(claims.get("email", "")).lower()
+    claim_role = str(claims.get("role", "casual")).lower()
+    role = claim_role if claim_role in {Role.PRO.value, Role.COACH.value, Role.ORG.value} else Role.CASUAL.value
+
+    user = db.scalar(select(User).where(User.id == neon_user_id))
+    if user is None:
+        if not email:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Neon auth did not provide an email.")
+        user = User(
+            id=neon_user_id,
+            email=email,
+            password_hash="",
+            role=role,
+            email_verified=bool(claims.get("emailVerified", claims.get("email_verified", False))),
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    return user
 
 
 def get_current_user(
     request: Request,
     db: Session = Depends(get_db),
 ) -> User:
+    if AUTH_PROVIDER == "neon":
+        return get_neon_current_user(request, db)
+
     token = request.cookies.get(ACCESS_COOKIE)
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated.")
