@@ -35,7 +35,7 @@ The frontend uses Neon Managed Auth for sign-up, sign-in, sessions, logout, and 
 - `api/tests/test_health.py`: tests database health behavior.
 - `api/tests/test_config.py`: tests production cookie and secret configuration.
 - `api/tests/test_neon_auth.py`: tests real EdDSA/JWKS bearer verification.
-- `.github/workflows/ci.yml`: runs backend and frontend CI checks.
+- `.github/workflows/ci.yml`: runs backend and frontend CI checks with `checkout@v5`, `setup-python@v6`, and `setup-node@v5` action runtimes.
 - `docker-compose.yml`: defines PostgreSQL, API, and frontend local services.
 - `frontend/vercel.json` and `frontend/.env.example`: Vercel and environment templates.
 - `frontend/lib/auth/`, `frontend/app/api/auth/[...path]/route.ts`, and `frontend/proxy.ts`: Neon Auth integration.

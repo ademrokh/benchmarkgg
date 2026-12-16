@@ -44,6 +44,7 @@ coverage/
 **/.neon/
 .pnp/
 .pnp.*
+ignore.*
 
 # Logs and certificates
 *.log
@@ -52,5 +53,3 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 *.pem
-
-ignore.*
