@@ -10,6 +10,9 @@ NEON_AUTH_JWKS_URL = os.getenv(
     "NEON_AUTH_JWKS_URL",
     f"{NEON_AUTH_BASE_URL}/.well-known/jwks.json" if NEON_AUTH_BASE_URL else "",
 )
+RIOT_API_KEY = os.getenv("RIOT_API_KEY", "")
+RIOT_ACCOUNT_REGION = os.getenv("RIOT_ACCOUNT_REGION", "americas").lower()
+RIOT_VALORANT_REGION = os.getenv("RIOT_VALORANT_REGION", "americas").lower()
 JWT_SECRET_KEY = os.getenv(
     "JWT_SECRET_KEY",
     "local-development-only-secret-do-not-use-in-production",

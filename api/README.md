@@ -33,6 +33,9 @@ Configure the service through `api/.env`:
 | `AUTH_PROVIDER` | `legacy` | `legacy` accepts FastAPI cookies; `neon` accepts Neon bearer JWTs |
 | `NEON_AUTH_BASE_URL` | unset | Managed Neon Auth URL; required when `AUTH_PROVIDER=neon` |
 | `NEON_AUTH_JWKS_URL` | `<NEON_AUTH_BASE_URL>/.well-known/jwks.json` | Optional explicit JWKS endpoint override |
+| `RIOT_API_KEY` | unset | Riot Developer API key used for direct Valorant account and match requests |
+| `RIOT_ACCOUNT_REGION` | `americas` | Riot account routing region, for example `americas`, `europe`, or `asia` |
+| `RIOT_VALORANT_REGION` | `americas` | Valorant match routing region, for example `americas`, `europe`, or `asia` |
 
 Set `JWT_SECRET_KEY` to a unique random value of at least 32 characters for legacy authentication. Production
 requires `ENVIRONMENT=production`, `COOKIE_SECURE=true`, and `COOKIE_SAMESITE=none`.
@@ -82,6 +85,15 @@ alembic revision --autogenerate -m "describe the change"
 | `POST` | `/auth/logout` | Revoke the refresh session |
 | `GET` | `/auth/me` | Return the current authenticated user |
 | `GET` | `/auth/verify-email` | Verify an email-verification token |
+| `GET` | `/riot/valorant/account` | Resolve a Riot ID to a PUUID |
+| `GET` | `/riot/valorant/matches/{puuid}` | Return recent Valorant match IDs |
+| `GET` | `/riot/valorant/match/{match_id}` | Normalize a Valorant match payload |
+| `GET` | `/riot/valorant/stats/maps/{puuid}` | Aggregate match and round statistics by map |
+
+Set `RIOT_API_KEY` to a server-side Riot Developer API key. The Valorant endpoints
+resolve Riot IDs, fetch match lists/matches, and aggregate map results. Riot API
+match payloads do not expose attack/defense side labels on every round; side-specific
+fields remain `null` unless explicit side data is available.
 
 Registration and login are limited to five requests per minute per client IP.
 

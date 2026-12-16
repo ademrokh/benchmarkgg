@@ -13,7 +13,8 @@ The current foundation includes:
 - A FastAPI service for application APIs, analytics, AI tools, and dual-mode authentication
 - Local SQLite and production-ready Neon PostgreSQL database support
 
-Match ingestion and full analytics features are still being built.
+Direct Riot API account resolution and Valorant match/map-statistics foundations are
+implemented; match caching, persistence, and remaining analytics features are in progress.
 
 ## Repository layout
 
