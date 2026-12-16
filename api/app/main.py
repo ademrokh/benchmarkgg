@@ -8,7 +8,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import CORS_ORIGINS
 from app.core.database import get_db
+from app.routers.accounts import router as accounts_router
 from app.routers.auth import router as auth_router
+from app.routers.valorant import router as valorant_router
 from app.services.rate_limit import limiter
 
 app = FastAPI(title="Benchmark.gg API", version="0.1.0")
@@ -19,10 +21,12 @@ app.add_middleware(
     allow_origins=CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 app.include_router(auth_router)
+app.include_router(accounts_router)
+app.include_router(valorant_router)
 
 
 @app.get("/health")

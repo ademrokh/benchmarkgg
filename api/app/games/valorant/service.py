@@ -1,0 +1,334 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.games.valorant.config import VALORANT_RATING_CONFIG
+from app.games.valorant.metrics import (
+    aggregate_by_agent,
+    aggregate_by_map,
+    aggregate_by_role,
+    build_match_summaries,
+    compute_summary,
+    filter_matches,
+    participant_metric_values,
+    rating_metrics_from_summary,
+)
+from app.games.valorant.schemas import (
+    ValorantRatingResponse,
+    ValorantStatsResponse,
+    ValorantSyncResponse,
+)
+from app.models import GameAccount, Match, MatchParticipant, MetricSnapshot, Rating
+from app.providers.base import GameProvider, NormalizedMatch
+from app.services.rating import compute_rating, percentile_from_points
+
+DATA_SOURCE_LABEL = "Scraped from op.gg (unofficial, public profile data)"
+NO_DATA_MESSAGE = "No stored Valorant matches for this account yet. Run a sync first."
+
+
+class NoMatchDataError(Exception):
+    """Raised when stats/ratings are requested before data has been synced."""
+
+
+def _rating_metric_points() -> dict[str, dict[str, Any]]:
+    points: dict[str, dict[str, Any]] = {}
+    for category in VALORANT_RATING_CONFIG["categories"].values():
+        for metric in category["metrics"]:
+            points[metric["key"]] = metric
+    return points
+
+
+def _metric_percentile(metric_key: str, value: float) -> float | None:
+    alias = {"adr": "damage_per_round"}.get(metric_key, metric_key)
+    definition = _rating_metric_points().get(alias)
+    if definition is None:
+        return None
+    return percentile_from_points(value, definition["points"], definition.get("direction", "higher"))
+
+
+def normalized_from_db(match: Match, participant: MatchParticipant) -> NormalizedMatch:
+    data: dict[str, Any] = dict(participant.stats_json or {})
+    data.update(
+        {
+            "game": match.game,
+            "provider": match.source,
+            "external_id": match.provider_id,
+            "player_ref": participant.player_ref,
+            "queue": match.queue,
+            "map_name": match.map_name,
+            "played_at": match.played_at,
+            "character": participant.character,
+            "role": participant.role,
+            "team_id": participant.team,
+            "result": participant.result,
+        }
+    )
+    data.setdefault("played_at", match.played_at)
+    return NormalizedMatch.model_validate(data)
+
+
+def load_account_matches(db: Session, account_id: str) -> list[NormalizedMatch]:
+    rows = db.execute(
+        select(Match, MatchParticipant)
+        .join(MatchParticipant, MatchParticipant.match_id == Match.id)
+        .where(
+            Match.game == "valorant",
+            MatchParticipant.game_account_id == account_id,
+            MatchParticipant.is_tracked.is_(True),
+        )
+    ).all()
+    matches = [normalized_from_db(match, participant) for match, participant in rows]
+    return sorted(matches, key=lambda item: item.played_at, reverse=True)
+
+
+def save_rating(
+    db: Session,
+    account_id: str,
+    scope: str,
+    result: dict[str, Any],
+) -> Rating:
+    now = datetime.now(timezone.utc)
+    explanation = {
+        "formula": result.get("formula"),
+        "explanation": result.get("explanation"),
+        "source": result.get("source"),
+        "benchmark_note": result.get("benchmark_note"),
+        "version": result.get("version"),
+        "overall": result.get("overall"),
+    }
+    existing = db.scalar(
+        select(Rating)
+        .where(
+            Rating.game_account_id == account_id,
+            Rating.game == "valorant",
+            Rating.scope == scope,
+        )
+        .order_by(Rating.created_at.desc())
+    )
+    if existing is None:
+        existing = Rating(
+            game_account_id=account_id,
+            game="valorant",
+            scope=scope,
+            overall=float(result["overall"]),
+            categories_json=result["categories"],
+            explanation_json=explanation,
+            created_at=now,
+        )
+        db.add(existing)
+    else:
+        existing.overall = float(result["overall"])
+        existing.categories_json = result["categories"]
+        existing.explanation_json = explanation
+        existing.created_at = now
+    db.commit()
+    db.refresh(existing)
+    return existing
+
+
+def _persist_match(
+    db: Session,
+    account: GameAccount,
+    match: NormalizedMatch,
+) -> tuple[bool, bool]:
+    stored = False
+    existing = db.scalar(select(Match).where(Match.game == "valorant", Match.provider_id == match.external_id))
+    if existing is None:
+        existing = Match(
+            game="valorant",
+            provider_id=match.external_id,
+            queue=match.queue,
+            map_name=match.map_name,
+            played_at=match.played_at,
+            source=match.provider,
+            raw_json=match.raw,
+        )
+        db.add(existing)
+        db.flush()
+        stored = True
+
+    participant = db.scalar(
+        select(MatchParticipant).where(
+            MatchParticipant.match_id == existing.id,
+            MatchParticipant.game_account_id == account.id,
+        )
+    )
+    if participant is not None:
+        return stored, False
+
+    stats_payload = match.model_dump(mode="json", exclude={"raw", "players"})
+    participant = MatchParticipant(
+        match_id=existing.id,
+        game_account_id=account.id,
+        player_ref=match.player_ref,
+        character=match.character,
+        role=match.role,
+        team=match.team_id,
+        result=match.result,
+        is_tracked=True,
+        stats_json=stats_payload,
+    )
+    db.add(participant)
+    db.flush()
+    for metric_key, value in participant_metric_values(match).items():
+        db.add(
+            MetricSnapshot(
+                participant_id=participant.id,
+                metric=metric_key,
+                value=float(value),
+                percentile=_metric_percentile(metric_key, float(value)),
+            )
+        )
+    stored = True
+    return stored, True
+
+
+async def sync_valorant_account(
+    db: Session,
+    account: GameAccount,
+    provider: GameProvider,
+    *,
+    queue: str = "competitive",
+    limit: int = 20,
+) -> ValorantSyncResponse:
+    profile = await provider.fetch_profile(
+        account.game_name,
+        account.tag_line,
+        db=db,
+        region=account.region,
+        platform=account.platform,
+    )
+    character_roles = profile.metadata.get("character_roles") or {}
+    await provider.fetch_agent_or_champion_stats(
+        account.game_name,
+        account.tag_line,
+        queue=queue,
+        season_id=profile.season_id,
+        character_names=profile.character_names,
+        character_roles=character_roles,
+        db=db,
+    )
+    effective_queue = queue
+    matches = await provider.fetch_matches(
+        account.game_name,
+        account.tag_line,
+        queue=effective_queue,
+        limit=max(1, min(limit, 100)),
+        character_names=profile.character_names,
+        map_names=profile.map_names,
+        character_roles=character_roles,
+        db=db,
+    )
+    if not matches and effective_queue.lower() == "competitive":
+        # Unranked accounts (e.g. only unrated/swiftplay games) return no
+        # competitive history; fall back to all queues so sync is not empty.
+        effective_queue = "all"
+        matches = await provider.fetch_matches(
+            account.game_name,
+            account.tag_line,
+            queue=effective_queue,
+            limit=max(1, min(limit, 100)),
+            character_names=profile.character_names,
+            map_names=profile.map_names,
+            character_roles=character_roles,
+            db=db,
+        )
+
+    new_match_count = 0
+    existing_match_count = 0
+    for match in matches:
+        stored_new, _participant_new = _persist_match(db, account, match)
+        if stored_new:
+            new_match_count += 1
+        else:
+            existing_match_count += 1
+    db.commit()
+
+    rating_queue = None if effective_queue.lower() == "all" else effective_queue.lower()
+    stored_matches = filter_matches(load_account_matches(db, account.id), queue=rating_queue)
+    rating_overall = None
+    if stored_matches:
+        summary = compute_summary(stored_matches)
+        rating_result = compute_rating(rating_metrics_from_summary(summary), VALORANT_RATING_CONFIG)
+        save_rating(db, account.id, f"valorant:{(rating_queue or 'all').lower()}", rating_result)
+        rating_overall = rating_result["overall"]
+
+    return ValorantSyncResponse(
+        account_id=account.id,
+        source=provider.provider_name,
+        profile_game_name=profile.game_name,
+        profile_tag_line=profile.tag_line,
+        queue=effective_queue,
+        matches_fetched=len(matches),
+        matches_stored=new_match_count,
+        matches_existing=existing_match_count,
+        rating_overall=rating_overall,
+        synced_at=datetime.now(timezone.utc),
+    )
+
+
+def get_valorant_stats(
+    db: Session,
+    account: GameAccount,
+    *,
+    queue: str | None = "competitive",
+    agent: str | None = None,
+    map_name: str | None = None,
+) -> ValorantStatsResponse:
+    matches = filter_matches(
+        load_account_matches(db, account.id),
+        queue=queue,
+        agent=agent,
+        map_name=map_name,
+    )
+    if not matches:
+        raise NoMatchDataError(NO_DATA_MESSAGE)
+    summary = compute_summary(matches)
+    return ValorantStatsResponse(
+        account_id=account.id,
+        source="op.gg",
+        data_source_label=DATA_SOURCE_LABEL,
+        fetched_at=datetime.now(timezone.utc),
+        filters={
+            "queue": queue,
+            "agent": agent,
+            "map": map_name,
+        },
+        summary=summary,
+        by_agent=aggregate_by_agent(matches),
+        by_map=aggregate_by_map(matches),
+        by_role=aggregate_by_role(matches),
+        matches=build_match_summaries(matches),
+    )
+
+
+def get_valorant_rating(
+    db: Session,
+    account: GameAccount,
+    *,
+    queue: str | None = "competitive",
+) -> ValorantRatingResponse:
+    matches = filter_matches(load_account_matches(db, account.id), queue=queue)
+    if not matches:
+        raise NoMatchDataError(NO_DATA_MESSAGE)
+    summary = compute_summary(matches)
+    result = compute_rating(rating_metrics_from_summary(summary), VALORANT_RATING_CONFIG)
+    scope = f"valorant:{(queue or 'all').lower()}"
+    save_rating(db, account.id, scope, result)
+    return ValorantRatingResponse(
+        account_id=account.id,
+        scope=scope,
+        overall=float(result["overall"]),
+        categories=result["categories"],
+        explanation=str(result["explanation"]),
+        formula=str(result["formula"]),
+        version=str(result["version"]),
+        source=str(result["source"]),
+        data_source_label=DATA_SOURCE_LABEL,
+        benchmark_note=str(result["benchmark_note"]),
+        generated_at=datetime.now(timezone.utc),
+    )
