@@ -192,8 +192,8 @@ type LeagueStats = {
   by_role: RoleAggregate[];
   matchups: MatchupAggregate[];
   matchups_by_role: Record<string, MatchupAggregate[]>;
-  best_matchup_by_role: Record<string, MatchupAggregate>;
-  worst_matchup_by_role: Record<string, MatchupAggregate>;
+  best_matchup_by_role: Record<string, MatchupAggregate | undefined>;
+  worst_matchup_by_role: Record<string, MatchupAggregate | undefined>;
   insights: Insight[];
   strengths: Insight[];
   focus_areas: Insight[];
@@ -275,11 +275,11 @@ const QUEUE_LABELS: Record<string, string> = {
 };
 
 const SYNC_QUEUES: Array<{ value: string; label: string }> = [
+  { value: "all", label: "All queues" },
   { value: "ranked_solo", label: "Ranked Solo/Duo" },
   { value: "ranked_flex", label: "Ranked Flex" },
   { value: "normal", label: "Normal" },
   { value: "aram", label: "ARAM" },
-  { value: "all", label: "All queues" },
 ];
 
 const FILTER_QUEUES: Array<{ value: string; label: string }> = [
@@ -893,6 +893,9 @@ function LeagueReport({ accountId, refreshKey }: { accountId: string; refreshKey
               </div>
               <span className="sample-pill">{stats.matchups.reduce((total, item) => total + item.games, 0)} lane games</span>
             </div>
+            <p className="empty-note">
+              Best and worst matchups require at least 5 games against the same opponent in a lane.
+            </p>
             {matchupRoles.length === 0 ? (
               <p className="empty-note">
                 No lane opponents were detected for these matches. Lane matchups are built from Summoner&apos;s Rift
@@ -912,6 +915,11 @@ function LeagueReport({ accountId, refreshKey }: { accountId: string; refreshKey
                         <span>{totalGames} games tracked</span>
                       </div>
                       <div className="matchup-highlights">
+                        {!best && !worstCard && (
+                          <p className="empty-note">
+                            Play at least 5 games against one opponent in this lane to rank best and worst matchups.
+                          </p>
+                        )}
                         {best && (
                           <div className="matchup-card matchup-best">
                             <span className="matchup-tag">BEST VS</span>
@@ -1033,7 +1041,7 @@ export default function LeagueWorkspace() {
   const [loadingAccounts, setLoadingAccounts] = useState(true);
   const [riotId, setRiotId] = useState("");
   const [region, setRegion] = useState("euw");
-  const [syncQueue, setSyncQueue] = useState("ranked_solo");
+  const [syncQueue, setSyncQueue] = useState("all");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [syncMessage, setSyncMessage] = useState("");

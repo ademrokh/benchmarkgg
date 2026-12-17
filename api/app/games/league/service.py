@@ -231,7 +231,7 @@ async def sync_league_account(
     account: GameAccount,
     provider: GameProvider,
     *,
-    queue: str = "ranked_solo",
+    queue: str = "all",
     limit: int = 20,
 ) -> LeagueSyncResponse:
     profile = await provider.fetch_profile(
@@ -260,7 +260,7 @@ async def sync_league_account(
         payload=profile.model_dump(mode="json"),
         ttl_seconds=6 * 60 * 60,
     )
-    effective_queue = (queue or "ranked_solo").strip().lower()
+    effective_queue = (queue or "all").strip().lower()
     matches = await provider.fetch_matches(
         account.game_name,
         account.tag_line,

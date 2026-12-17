@@ -26,6 +26,9 @@ ROLE_LABELS = {
 
 ROLE_ORDER = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY", "OTHER")
 
+MIN_MATCHUP_GAMES = 5
+MAX_CHAMPION_RANKING = 5
+
 QUEUE_LABELS = {
     "ranked_solo": "Ranked Solo/Duo",
     "ranked_flex": "Ranked Flex",
@@ -323,12 +326,20 @@ def aggregate_by_role(matches: list[NormalizedMatch]) -> list[RoleAggregate]:
 def champion_rankings(
     by_champion: list[ChampionAggregate],
 ) -> tuple[list[ChampionAggregate], list[ChampionAggregate], list[ChampionAggregate]]:
-    most_played = sorted(by_champion, key=lambda item: (-item.games, -item.win_rate, item.champion))[:5]
+    most_played = sorted(by_champion, key=lambda item: (-item.games, -item.win_rate, item.champion))[
+        :MAX_CHAMPION_RANKING
+    ]
     candidates = [item for item in by_champion if item.games >= 2]
     if not candidates:
         candidates = list(by_champion)
-    highest = sorted(candidates, key=lambda item: (-item.win_rate, -item.games, item.champion))[:5]
-    lowest = sorted(candidates, key=lambda item: (item.win_rate, -item.games, item.champion))[:5]
+    ordered = sorted(candidates, key=lambda item: (-item.win_rate, -item.games, item.champion))
+    if len(ordered) <= 1:
+        return most_played, ordered, []
+    # Partition champions so the same champion never appears in both lists.
+    highest_count = min(MAX_CHAMPION_RANKING, (len(ordered) + 1) // 2)
+    lowest_count = min(MAX_CHAMPION_RANKING, len(ordered) - highest_count)
+    highest = ordered[:highest_count]
+    lowest = list(reversed(ordered[len(ordered) - lowest_count :])) if lowest_count else []
     return most_played, highest, lowest
 
 
@@ -376,8 +387,14 @@ def aggregate_matchups(
     for role in sorted({item.role for item in matchups}, key=lambda value: role_order.get(value, 99)):
         items = [item for item in matchups if item.role == role]
         by_role[role] = items
-        best_by_role[role] = max(items, key=lambda item: (item.win_rate, item.games, -item.losses))
-        worst_by_role[role] = min(items, key=lambda item: (item.win_rate, -item.games, item.losses))
+        eligible = [item for item in items if item.games >= MIN_MATCHUP_GAMES]
+        if not eligible:
+            continue
+        best = max(eligible, key=lambda item: (item.win_rate, item.games, -item.losses))
+        worst = min(eligible, key=lambda item: (item.win_rate, -item.games, item.losses))
+        best_by_role[role] = best
+        if len(eligible) > 1 and worst.opponent != best.opponent:
+            worst_by_role[role] = worst
     return matchups, by_role, best_by_role, worst_by_role
 
 

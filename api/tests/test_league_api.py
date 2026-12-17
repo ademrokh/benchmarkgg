@@ -90,7 +90,14 @@ def make_match(index: int, spec: tuple) -> NormalizedMatch:
         role=role,
         team_position=role,
         opponent_champion=opponent,
-        opponent_champion_id={"Darius": "58", "Yorick": "83", "Leona": "89", "Thresh": "412", "Zed": "238"}[opponent],
+        opponent_champion_id={
+            "Darius": "58",
+            "Yorick": "83",
+            "Leona": "89",
+            "Thresh": "412",
+            "Zed": "238",
+            "Teemo": "17",
+        }[opponent],
         opponent_champion_key=opponent,
         opponent_champion_icon=f"https://ddragon.leagueoflegends.com/cdn/14.24.1/img/champion/{opponent}.png",
         result=result,
@@ -201,12 +208,27 @@ def test_league_metrics_summary_matchups_and_insights() -> None:
     assert top_matchups["Yorick"].games == 3
     assert top_matchups["Yorick"].win_rate == round(2 / 3 * 100, 2)
     assert best_by_role["TOP"].opponent == "Darius"
-    assert worst_by_role["TOP"].opponent == "Yorick"
+    assert "TOP" not in worst_by_role
     utility = {item.opponent: item for item in by_role_map["UTILITY"]}
     assert utility["Leona"].win_rate == 100.0
     assert utility["Thresh"].win_rate == 0.0
-    assert best_by_role["UTILITY"].opponent == "Leona"
-    assert worst_by_role["UTILITY"].opponent == "Thresh"
+    assert "UTILITY" not in best_by_role
+    assert "UTILITY" not in worst_by_role
+
+    minimum_matches = [
+        make_match(200 + i, ("Darius", "TOP", "Aatrox", "win" if i < 4 else "loss", 5, 2, 5, 200, 20000, 25, 30))
+        for i in range(5)
+    ]
+    minimum_matches += [
+        make_match(210 + i, ("Yorick", "TOP", "Aatrox", "win" if i == 0 else "loss", 2, 6, 4, 180, 15000, 20, 25))
+        for i in range(5)
+    ]
+    minimum_matches += [
+        make_match(220 + i, ("Teemo", "TOP", "Aatrox", "win", 8, 1, 6, 230, 28000, 30, 30)) for i in range(4)
+    ]
+    _, _, minimum_best, minimum_worst = aggregate_matchups(minimum_matches)
+    assert minimum_best["TOP"].opponent == "Darius"
+    assert minimum_worst["TOP"].opponent == "Yorick"
 
     insights = build_insights(summary, "TOP")
     strengths, focus_areas, plan = split_insights(insights)
@@ -234,6 +256,52 @@ def test_league_metrics_summary_matchups_and_insights() -> None:
     assert 0 <= rating["overall"] <= 100
     assert set(rating["categories"]) == {"combat", "farming", "vision", "consistency", "impact"}
     assert all(category["metrics"] for category in rating["categories"].values())
+
+
+def test_league_champion_rankings_never_overlap() -> None:
+    tied_matches = [
+        make_match(300, ("Darius", "TOP", "Aatrox", "win", 5, 2, 5, 200, 20000, 25, 30)),
+        make_match(301, ("Darius", "TOP", "Aatrox", "loss", 1, 6, 4, 180, 15000, 20, 25)),
+        make_match(302, ("Darius", "TOP", "Thresh", "win", 2, 3, 12, 40, 9000, 70, 30)),
+        make_match(303, ("Darius", "TOP", "Thresh", "loss", 1, 5, 10, 35, 8000, 60, 28)),
+        make_match(304, ("Darius", "TOP", "Ahri", "win", 6, 2, 7, 210, 26000, 28, 30)),
+        make_match(305, ("Darius", "TOP", "Ahri", "loss", 2, 4, 5, 190, 17000, 22, 27)),
+    ]
+    _, highest, lowest = champion_rankings(aggregate_by_champion(tied_matches))
+    highest_names = {item.champion for item in highest}
+    lowest_names = {item.champion for item in lowest}
+    assert highest_names
+    assert lowest_names
+    assert highest_names.isdisjoint(lowest_names)
+    assert len(highest_names) + len(lowest_names) == 3
+
+    single_champion = tied_matches[:2]
+    _, single_highest, single_lowest = champion_rankings(aggregate_by_champion(single_champion))
+    assert [item.champion for item in single_highest] == ["Aatrox"]
+    assert single_lowest == []
+
+
+def test_league_sync_defaults_to_all_queues() -> None:
+    Base.metadata.create_all(bind=test_engine)
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_league_provider] = override_provider
+    fake_provider.calls.clear()
+    try:
+        with TestClient(app) as client:
+            register(client, "all-queues@example.com")
+            created = client.post(
+                "/accounts",
+                json={"game": "league", "riot_id": "AllQueues#EUW", "region": "euw"},
+            )
+            assert created.status_code == 201, created.text
+            sync = client.post(f"/league/accounts/{created.json()['id']}/sync", json={})
+            assert sync.status_code == 200, sync.text
+            assert sync.json()["queue"] == "all"
+            assert "matches:all" in fake_provider.calls
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_league_provider, None)
+        Base.metadata.drop_all(bind=test_engine)
 
 
 def test_league_account_linking_ownership_and_sync_stats_rating() -> None:
@@ -311,12 +379,16 @@ def test_league_account_linking_ownership_and_sync_stats_rating() -> None:
             assert body["profile"]["summoner_level"] == 250
             assert body["profile"]["profile_icon_url"].endswith("/img/profileicon/4568.png")
             assert body["most_played_champions"][0]["champion"] == "Aatrox"
+            highest_names = {item["champion"] for item in body["highest_winrate_champions"]}
+            lowest_names = {item["champion"] for item in body["lowest_winrate_champions"]}
             assert body["highest_winrate_champions"][0]["win_rate"] >= body["lowest_winrate_champions"][0]["win_rate"]
+            assert highest_names.isdisjoint(lowest_names)
             assert body["by_role"]
             assert body["best_matchup_by_role"]["TOP"]["opponent"] == "Darius"
             assert body["best_matchup_by_role"]["TOP"]["win_rate"] == 80.0
-            assert body["worst_matchup_by_role"]["TOP"]["opponent"] == "Yorick"
+            assert "TOP" not in body["worst_matchup_by_role"]
             assert body["matchups_by_role"]["UTILITY"]
+            assert "UTILITY" not in body["best_matchup_by_role"]
             assert body["strengths"] and body["improvement_plan"]
             assert isinstance(body["focus_areas"], list)
             assert body["profile"]["ranked"]["ranked_solo"]["tier"] == "Gold"
@@ -509,7 +581,7 @@ def test_league_sync_uses_riot_provider_end_to_end_with_mock_transport() -> None
             assert body["summary"]["vision_score"] == 25
             assert body["matchups"][0]["opponent"] == "Darius"
             assert body["matchups"][0]["win_rate"] == 100.0
-            assert body["best_matchup_by_role"]["TOP"]["opponent"] == "Darius"
+            assert "TOP" not in body["best_matchup_by_role"]
     finally:
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_league_provider, None)

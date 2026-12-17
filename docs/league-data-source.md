@@ -14,7 +14,7 @@ requests are made without the Riot token.
 | Resolve Riot ID to PUUID | Account-V1 `GET /riot/account/v1/accounts/by-riot-id/{gameName}/{tagLine}` | Regional cluster: `europe`, `americas`, `asia`, `sea` | Platform aliases such as `euw`/`euw1` and `na`/`na1` are normalized server-side |
 | Summoner level and profile icon | Summoner-V4 `GET /lol/summoner/v4/summoners/by-puuid/{puuid}` | Platform route | Optional enrichment; sync still works if profile fields are missing |
 | Ranked standing | League-V4 `GET /lol/league/v4/entries/by-summoner/{summonerId}` | Platform route | Rank display only; unranked or denied responses are tolerated |
-| Match history IDs | Match-V5 `GET /lol/match/v5/matches/by-puuid/{puuid}/ids` | Regional cluster | Supports queue filters, `type=ranked`, and `type=normal`; falls back to all queues when a ranked sync has no games |
+| Match history IDs | Match-V5 `GET /lol/match/v5/matches/by-puuid/{puuid}/ids` | Regional cluster | Defaults to all queues (no queue filter); supports queue filters, `type=ranked`, and `type=normal`; falls back to all queues when a ranked sync has no games |
 | Match details | Match-V5 `GET /lol/match/v5/matches/{matchId}` | Regional cluster | All 10 participants are returned, which lets the backend identify the opposing laner |
 | Champion names and icons | Data Dragon `versions.json` and `cdn/{version}/data/en_US/champion.json` | Public CDN (no API key) | Cached in `provider_cache`; failures only remove icons/display names and never block stats |
 
@@ -44,9 +44,11 @@ League analytics include:
   average game length, and match-to-match damage/KDA standard deviation.
 - Roles played: games, win rate, KDA, CS/min, damage/min, vision score, and kill participation.
 - Champion pool: most played champions plus highest and lowest win-rate champions (preferring
-  champions with at least two games when available).
-- Lane matchups: all tracked opponents grouped by role, with best and worst win-rate opponent per
-  role.
+  champions with at least two games when available). The highest and lowest lists are partitioned
+  so the same champion never appears in both.
+- Lane matchups: all tracked opponents grouped by role. Best and worst win-rate opponents are
+  selected only from opponents with at least five games in that role, and both are omitted when
+  fewer than five games are available.
 - Coaching insights: strengths, focus areas, and up to three concrete improvement goals with
   current value, target, and advice.
 
@@ -63,7 +65,7 @@ stored `benchmark` data later. The configuration is exposed at `GET /league/rati
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/league/rating-config` | Return the transparent League rating configuration |
-| `POST` | `/league/accounts/{accountId}/sync` | Link-sync recent League matches for an owned League account (`queue`, `limit`) |
+| `POST` | `/league/accounts/{accountId}/sync` | Sync recent League matches for an owned League account (`queue` defaults to `all`, `limit`) |
 | `GET` | `/league/accounts/{accountId}/stats` | Return League summary, champions, roles, lane matchups, coaching insights, and matches (filters: `queue`, `role`, `champion`) |
 | `GET` | `/league/accounts/{accountId}/rating` | Return the explainable League rating for a queue scope (filter: `queue`) |
 
