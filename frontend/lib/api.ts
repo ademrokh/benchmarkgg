@@ -77,12 +77,22 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
   if (options.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
 
-  const response = await fetch(`${apiBaseUrl}${path}`, {
-    ...options,
-    headers,
-    credentials: "include",
-    cache: "no-store",
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${apiBaseUrl}${path}`, {
+      ...options,
+      headers,
+      credentials: "include",
+      cache: "no-store",
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    const origin = typeof window === "undefined" ? "the frontend origin" : window.location.origin;
+    throw new Error(
+      `Could not reach the Benchmark.gg API at ${apiBaseUrl}. Check that the API server is running and that ` +
+        `CORS_ORIGINS includes ${origin}.`,
+    );
+  }
 
   if (!response.ok) {
     let body: unknown = null;
