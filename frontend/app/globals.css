@@ -171,12 +171,6 @@ input:focus-visible {
   color: var(--black);
 }
 
-.button-outline {
-  border: 1px solid var(--purple);
-  background: transparent;
-  color: var(--purple);
-}
-
 .header-cta {
   min-height: 41px;
   padding: 0 16px;
@@ -1905,15 +1899,8 @@ input:focus-visible {
   grid-template-columns: minmax(220px, 2fr) minmax(150px, 1fr) auto;
 }
 
-.league-link-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.league-link-actions .button {
-  min-width: 190px;
+.league-link-form .button {
+  min-width: 210px;
 }
 
 .avatar {
@@ -2506,7 +2493,7 @@ input:focus-visible {
 
   .league-link-form .form-field:first-child,
   .league-link-form .form-field:nth-child(2),
-  .league-link-actions {
+  .league-link-form .button {
     grid-column: 1 / -1;
   }
 

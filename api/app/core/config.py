@@ -39,13 +39,6 @@ CORS_ORIGINS = [
     if origin.strip()
 ]
 FRONTEND_ORIGINS = CORS_ORIGINS
-FRONTEND_URL = os.getenv(
-    "FRONTEND_URL",
-    CORS_ORIGINS[0] if CORS_ORIGINS else "http://localhost:3000",
-).rstrip("/")
-RIOT_RSO_CLIENT_ID = os.getenv("RIOT_RSO_CLIENT_ID", "").strip()
-RIOT_RSO_CLIENT_SECRET = os.getenv("RIOT_RSO_CLIENT_SECRET", "").strip()
-RIOT_RSO_REDIRECT_URI = os.getenv("RIOT_RSO_REDIRECT_URI", "").strip()
 ACCESS_TOKEN_MINUTES = 15
 REFRESH_TOKEN_DAYS = 7
 ACCESS_COOKIE = "benchmark_access"

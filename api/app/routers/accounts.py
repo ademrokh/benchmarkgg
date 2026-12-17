@@ -73,13 +73,8 @@ def get_owned_account(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> GameAccount:
-    account = db.scalar(
-        select(GameAccount).where(
-            GameAccount.id == account_id,
-            GameAccount.user_id == user.id,
-        )
-    )
-    if account is None:
+    account = db.scalar(select(GameAccount).where(GameAccount.id == account_id))
+    if account is None or account.user_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Linked account not found.")
     return account
 
@@ -90,13 +85,8 @@ def delete_account(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
-    account = db.scalar(
-        select(GameAccount).where(
-            GameAccount.id == account_id,
-            GameAccount.user_id == user.id,
-        )
-    )
-    if account is None:
+    account = db.scalar(select(GameAccount).where(GameAccount.id == account_id))
+    if account is None or account.user_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Linked account not found.")
     db.delete(account)
     db.commit()

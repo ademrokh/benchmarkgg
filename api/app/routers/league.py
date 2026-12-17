@@ -46,14 +46,6 @@ def _league_account(account: GameAccount = Depends(get_owned_account)) -> GameAc
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="This endpoint only supports linked League of Legends accounts.",
         )
-    if not account.verified:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=(
-                "Verify ownership of this Riot account through Riot Sign On before accessing personal "
-                "League of Legends match data."
-            ),
-        )
     return account
 
 
