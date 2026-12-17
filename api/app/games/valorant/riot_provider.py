@@ -71,8 +71,15 @@ class RiotApiClient:
         if self._owns_client:
             await self._client.aclose()
 
-    async def get_json(self, url: str, *, params: dict[str, Any] | None = None) -> Any:
-        if not self._api_key:
+    async def get_json(
+        self,
+        url: str,
+        *,
+        params: dict[str, Any] | None = None,
+        authenticated: bool = True,
+        timeout: float | None = None,
+    ) -> Any:
+        if authenticated and not self._api_key:
             raise ProviderUnavailableError("Riot API is not configured. Set RIOT_API_KEY on the API server.")
 
         async with self._lock:
@@ -82,7 +89,16 @@ class RiotApiClient:
             self._last_request = time.monotonic()
 
         try:
-            response = await self._client.get(url, params=params)
+            request = self._client.build_request(
+                "GET",
+                url,
+                params=params,
+                timeout=timeout if timeout is not None else httpx.USE_CLIENT_DEFAULT,
+            )
+            if not authenticated:
+                # Public metadata hosts (e.g. Data Dragon) must never receive the Riot API key.
+                request.headers.pop("X-Riot-Token", None)
+            response = await self._client.send(request)
         except httpx.HTTPError as exc:
             raise ProviderUnavailableError("Could not reach Riot Games API.") from exc
 

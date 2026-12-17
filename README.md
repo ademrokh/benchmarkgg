@@ -9,11 +9,14 @@ The current foundation includes:
 - A custom Next.js landing page
 - Neon Managed Auth registration and login flows
 - Neon HTTP-only session cookies
-- A protected starter player dashboard
+- A protected player dashboard with a game-switcher header for Valorant and League of Legends
+- Riot ID linking, match syncing, explainable ratings, and performance dashboards for both games
 - A FastAPI service for application APIs, analytics, AI tools, and dual-mode authentication
 - Local SQLite and production-ready Neon PostgreSQL database support
 
-Match ingestion and full analytics features are still being built.
+Live Riot match-history access depends on the configured `RIOT_API_KEY` being enabled for the
+required endpoints; see [League data source](docs/league-data-source.md) and
+[Valorant data source](docs/valorant-data-source.md).
 
 ## Repository layout
 
@@ -132,3 +135,5 @@ npm run build
 
 - [Frontend README](frontend/README.md)
 - [API README](api/README.md)
+- [League of Legends data source](docs/league-data-source.md)
+- [Valorant data source](docs/valorant-data-source.md)

@@ -82,8 +82,23 @@ alembic revision --autogenerate -m "describe the change"
 | `POST` | `/auth/logout` | Revoke the refresh session |
 | `GET` | `/auth/me` | Return the current authenticated user |
 | `GET` | `/auth/verify-email` | Verify an email-verification token |
+| `GET` | `/accounts` | List the signed-in user's linked Riot accounts (optional `game` filter) |
+| `POST` | `/accounts` | Link a Riot ID for `valorant` or `league` |
+| `DELETE` | `/accounts/{accountId}` | Remove an owned linked account |
+| `GET` | `/valorant/rating-config` | Return the transparent Valorant rating configuration |
+| `POST` | `/valorant/accounts/{accountId}/sync` | Sync recent Valorant matches |
+| `GET` | `/valorant/accounts/{accountId}/stats` | Get Valorant stats, agent/map aggregates, and rating candidates |
+| `GET` | `/valorant/accounts/{accountId}/rating` | Get the explainable Valorant rating |
+| `GET` | `/league/rating-config` | Return the transparent League of Legends rating configuration |
+| `POST` | `/league/accounts/{accountId}/sync` | Sync recent League of Legends matches from Riot Match-V5 |
+| `GET` | `/league/accounts/{accountId}/stats` | Get League summary, champions, roles, lane matchups, insights, and matches (`queue`, `role`, `champion` filters) |
+| `GET` | `/league/accounts/{accountId}/rating` | Get the explainable League rating for a queue scope |
 
 Registration and login are limited to five requests per minute per client IP.
+
+Riot integration: set server-side `RIOT_API_KEY` in `api/.env`. Never expose it through
+`NEXT_PUBLIC_*` variables or return it in API responses. League analytics and endpoint details are
+documented in [docs/league-data-source.md](../docs/league-data-source.md).
 
 ## Authentication behavior
 

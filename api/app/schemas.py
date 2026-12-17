@@ -78,6 +78,16 @@ class ValorantSyncRequest(BaseModel):
         return value.strip().lower()
 
 
+class LeagueSyncRequest(BaseModel):
+    queue: str = Field(default="ranked_solo", min_length=2, max_length=40)
+    limit: int = Field(default=20, ge=1, le=100)
+
+    @field_validator("queue")
+    @classmethod
+    def normalize_queue(cls, value: str) -> str:
+        return value.strip().lower()
+
+
 class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=12, max_length=128)

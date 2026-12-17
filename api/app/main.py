@@ -10,6 +10,7 @@ from app.core.config import CORS_ORIGINS
 from app.core.database import get_db
 from app.routers.accounts import router as accounts_router
 from app.routers.auth import router as auth_router
+from app.routers.league import router as league_router
 from app.routers.valorant import router as valorant_router
 from app.services.rate_limit import limiter
 
@@ -26,6 +27,7 @@ app.add_middleware(
 
 app.include_router(auth_router)
 app.include_router(accounts_router)
+app.include_router(league_router)
 app.include_router(valorant_router)
 
 

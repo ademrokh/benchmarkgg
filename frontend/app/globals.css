@@ -1609,3 +1609,968 @@ input:focus-visible {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+/* Game switcher & modern dashboard header */
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  margin-bottom: 32px;
+  background: rgba(251, 250, 252, 0.92);
+  backdrop-filter: blur(16px);
+}
+
+.app-header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+}
+
+.game-switcher {
+  position: relative;
+}
+
+.game-switcher-trigger {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 6px 7px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--white);
+  color: var(--black);
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(40, 23, 58, 0.06);
+  transition: border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+}
+
+.game-switcher-trigger:hover {
+  border-color: rgba(84, 43, 120, 0.38);
+  box-shadow: 0 12px 28px rgba(40, 23, 58, 0.1);
+  transform: translateY(-1px);
+}
+
+.game-logo {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  place-items: center;
+  border-radius: 9px;
+}
+
+.game-logo svg {
+  width: 21px;
+  height: 21px;
+}
+
+.game-logo-valorant {
+  background: #17131c;
+  color: #ff4655;
+}
+
+.game-logo-league {
+  background: linear-gradient(145deg, #0b1a2e, #123f4a);
+  color: var(--gold);
+}
+
+.game-switcher-copy {
+  display: grid;
+  min-width: 72px;
+  gap: 1px;
+  text-align: left;
+}
+
+.game-switcher-copy small {
+  color: var(--purple);
+  font-size: 7px;
+  font-weight: 900;
+  letter-spacing: 0.15em;
+}
+
+.game-switcher-copy strong {
+  font-size: 13px;
+  letter-spacing: -0.02em;
+}
+
+.game-switcher-chevron {
+  width: 15px;
+  height: 15px;
+  color: rgba(23, 19, 28, 0.58);
+}
+
+.game-switcher-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 70;
+  display: grid;
+  width: 300px;
+  gap: 5px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--white);
+  box-shadow: 0 24px 64px rgba(40, 23, 58, 0.2);
+}
+
+.game-switcher-menu-label {
+  margin: 3px 6px 5px;
+  color: var(--purple);
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+}
+
+.game-switcher-option {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 9px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--black);
+  cursor: pointer;
+  text-align: left;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.game-switcher-option:hover {
+  background: var(--paper);
+}
+
+.game-switcher-option.active {
+  border-color: rgba(84, 43, 120, 0.25);
+  background: rgba(84, 43, 120, 0.07);
+}
+
+.game-switcher-option-copy {
+  display: grid;
+  gap: 1px;
+}
+
+.game-switcher-option-copy strong {
+  font-size: 13px;
+  letter-spacing: -0.02em;
+}
+
+.game-switcher-option-copy small {
+  color: rgba(23, 19, 28, 0.62);
+  font-size: 10px;
+}
+
+.game-switcher-check {
+  width: 16px;
+  height: 16px;
+  color: var(--purple-royal);
+}
+
+.header-user {
+  display: flex;
+  max-width: 230px;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 12px 5px 5px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--white);
+}
+
+.header-avatar {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--purple-royal);
+  color: var(--white);
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.header-email {
+  overflow: hidden;
+  color: var(--black);
+  font-size: 11px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.logout-button {
+  white-space: nowrap;
+}
+
+.dashboard-profile-card {
+  max-width: none;
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  align-items: center;
+  gap: 38px;
+  margin-bottom: 0;
+  padding: 32px 36px;
+  background: linear-gradient(135deg, #ffffff 0%, #fbf7ff 100%);
+}
+
+.dashboard-profile-copy .eyebrow {
+  margin-bottom: 0;
+}
+
+.dashboard-profile-copy h1 {
+  margin-top: 14px;
+  font-size: clamp(30px, 4vw, 44px);
+}
+
+.dashboard-profile-copy .dashboard-intro {
+  max-width: 570px;
+}
+
+.dashboard-profile-meta {
+  min-width: 0;
+}
+
+.dashboard-profile-meta .profile-details {
+  margin: 0 0 12px;
+  border-top: 0;
+}
+
+.dashboard-profile-meta .profile-details div {
+  padding: 10px 0;
+}
+
+.dashboard-profile-meta .form-error {
+  margin-bottom: 12px;
+}
+
+.dashboard-home-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--purple);
+}
+
+/* League of Legends workspace */
+.league-report {
+  display: grid;
+  gap: 22px;
+}
+
+.accounts-panel .form-error {
+  margin-top: 14px;
+}
+
+.league-accounts-heading {
+  align-items: flex-end;
+}
+
+.panel-select {
+  display: grid;
+  min-width: 174px;
+  gap: 5px;
+}
+
+.panel-select span {
+  color: var(--purple);
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.13em;
+}
+
+.panel-select select {
+  width: 100%;
+  height: 38px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--white);
+  color: var(--black);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.league-link-form {
+  grid-template-columns: minmax(220px, 2fr) minmax(150px, 1fr) auto;
+}
+
+.league-link-form .button {
+  min-width: 210px;
+}
+
+.avatar {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 8px;
+}
+
+.avatar-image {
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 8px;
+  background: var(--paper);
+  object-fit: cover;
+}
+
+.avatar-fallback {
+  background: linear-gradient(145deg, var(--purple), var(--purple-royal));
+  color: var(--white);
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.report-error {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.report-error .form-error {
+  width: 100%;
+}
+
+.summoner-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 17px 22px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--white);
+  box-shadow: 0 16px 44px rgba(40, 23, 58, 0.05);
+}
+
+.summoner-identity {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 14px;
+}
+
+.summoner-identity .panel-kicker {
+  margin-bottom: 4px;
+}
+
+.summoner-identity strong {
+  display: block;
+  font-size: 20px;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+
+.summoner-identity strong span {
+  color: rgba(23, 19, 28, 0.55);
+  font-weight: 600;
+}
+
+.summoner-identity small {
+  display: block;
+  margin-top: 2px;
+  color: rgba(23, 19, 28, 0.66);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.rank-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.rank-badge {
+  display: grid;
+  gap: 2px;
+  padding: 9px 13px;
+  border: 1px solid rgba(200, 170, 100, 0.45);
+  border-radius: 9px;
+  background: rgba(200, 170, 100, 0.12);
+}
+
+.rank-badge span {
+  color: var(--purple);
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+}
+
+.rank-badge strong {
+  font-size: 14px;
+}
+
+.rank-badge small {
+  color: rgba(23, 19, 28, 0.68);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.rank-badge.muted {
+  border-color: var(--line);
+  background: var(--paper);
+  color: rgba(23, 19, 28, 0.65);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.coaching-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.coaching-column {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+
+.coaching-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--purple);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.coach-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.coach-dot-strength {
+  background: var(--green);
+}
+
+.coach-dot-focus {
+  background: var(--gold);
+}
+
+.insight-card {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+  border-radius: 9px;
+  background: var(--paper);
+}
+
+.insight-card.insight-strength {
+  border-left-color: var(--green);
+}
+
+.insight-card.insight-focus {
+  border-left-color: var(--gold);
+}
+
+.insight-card.insight-watch {
+  border-left-color: var(--purple);
+}
+
+.insight-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.insight-head strong {
+  font-size: 13px;
+}
+
+.insight-head span {
+  color: var(--purple-royal);
+  font-size: 12px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.insight-card p {
+  margin: 7px 0 0;
+  color: rgba(23, 19, 28, 0.76);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.insight-card .insight-advice {
+  margin-top: 5px;
+  color: var(--black);
+  font-weight: 600;
+}
+
+.plan-section {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.plan-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.plan-card {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--purple-royal);
+  color: var(--white);
+}
+
+.plan-index {
+  color: var(--gold-soft);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+}
+
+.plan-card strong {
+  font-size: 14px;
+}
+
+.plan-target {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  color: var(--gold-soft);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.plan-card p {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.role-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.role-card {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+}
+
+.role-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.role-badge {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(84, 43, 120, 0.1);
+  color: var(--purple-royal);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.role-card-head strong {
+  color: var(--purple-royal);
+  font-size: 18px;
+}
+
+.role-games {
+  display: block;
+  margin-top: 4px;
+  color: rgba(23, 19, 28, 0.65);
+  font-size: 10px;
+}
+
+.role-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: 11px 0 0;
+}
+
+.role-metrics div {
+  display: grid;
+  gap: 2px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  background: var(--white);
+}
+
+.role-metrics dt {
+  color: var(--purple);
+  font-size: 7px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.role-metrics dd {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.champion-pool {
+  display: grid;
+  gap: 12px;
+}
+
+.champion-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.25fr) minmax(60px, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.champion-identity {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.champion-identity > div {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.champion-identity strong {
+  font-size: 13px;
+}
+
+.champion-identity span {
+  color: rgba(23, 19, 28, 0.68);
+  font-size: 10px;
+}
+
+.champion-bar {
+  height: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(84, 43, 120, 0.1);
+}
+
+.champion-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--purple), var(--gold));
+}
+
+.champion-row-stats {
+  display: grid;
+  gap: 2px;
+  justify-items: end;
+  color: rgba(23, 19, 28, 0.82);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.champion-rank-list {
+  display: grid;
+  gap: 8px;
+}
+
+.champion-rank-row {
+  display: grid;
+  grid-template-columns: 20px auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.rank-index {
+  color: rgba(23, 19, 28, 0.45);
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.champion-rank-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.champion-rank-copy strong {
+  font-size: 12px;
+}
+
+.champion-rank-copy span {
+  color: rgba(23, 19, 28, 0.65);
+  font-size: 9px;
+}
+
+.champion-rank-rate {
+  display: grid;
+  justify-items: end;
+  gap: 1px;
+}
+
+.champion-rank-rate strong {
+  color: var(--purple-royal);
+  font-size: 16px;
+}
+
+.champion-rank-rate span {
+  color: rgba(23, 19, 28, 0.55);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.matchup-role-list {
+  display: grid;
+  gap: 14px;
+}
+
+.matchup-role {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+
+.matchup-role-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.matchup-role-head h4 {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: -0.03em;
+}
+
+.matchup-role-head span {
+  color: rgba(23, 19, 28, 0.58);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.matchup-highlights {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.matchup-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--white);
+}
+
+.matchup-best {
+  border-left: 3px solid var(--green);
+}
+
+.matchup-worst {
+  border-left: 3px solid #a33a48;
+}
+
+.matchup-tag {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  color: rgba(23, 19, 28, 0.45);
+  font-size: 7px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+}
+
+.matchup-main {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  padding-top: 8px;
+}
+
+.matchup-main > div {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.matchup-main strong {
+  font-size: 13px;
+}
+
+.matchup-main span {
+  color: rgba(23, 19, 28, 0.65);
+  font-size: 10px;
+}
+
+.matchup-rate {
+  padding-top: 8px;
+  color: var(--purple-royal);
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: -0.05em;
+  white-space: nowrap;
+}
+
+.matchup-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 11px;
+}
+
+.matchup-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px 5px 5px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--white);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.matchup-chip strong {
+  color: var(--purple-royal);
+}
+
+.matchup-chip small {
+  color: rgba(23, 19, 28, 0.55);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.table-champion {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.table-champion strong {
+  font-size: 12px;
+}
+
+@media (max-width: 1000px) {
+  .dashboard-profile-card {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+
+  .league-link-form {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .league-link-form .form-field:first-child,
+  .league-link-form .form-field:nth-child(2),
+  .league-link-form .button {
+    grid-column: 1 / -1;
+  }
+
+  .plan-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .matchup-highlights {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .app-header {
+    min-height: 0;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 12px 0;
+  }
+
+  .app-header-actions {
+    width: 100%;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .header-user {
+    display: none;
+  }
+
+  .game-switcher-menu {
+    right: auto;
+    left: 0;
+  }
+
+  .dashboard-profile-card {
+    padding: 25px 21px;
+  }
+
+  .summoner-strip {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .rank-badges {
+    justify-content: flex-start;
+  }
+
+  .coaching-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .league-accounts-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .panel-select {
+    width: 100%;
+  }
+
+  .champion-row {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+
+  .champion-row-stats {
+    grid-auto-flow: column;
+    justify-content: start;
+    gap: 12px;
+  }
+
+  .role-metrics {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .matchup-card {
+    flex-wrap: wrap;
+  }
+}

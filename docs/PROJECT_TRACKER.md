@@ -1,6 +1,6 @@
 # Benchmark.gg Project Tracker
 
-Last updated: 2026-12-16
+Last updated: 2026-12-17
 
 | Story | Description | Status | Files created/modified | Dependencies | Database changes | Tests added | Tests executed and actual result | Outstanding work / acceptance |
 |---|---|---|---|---|---|---|---|---|
@@ -10,6 +10,7 @@ Last updated: 2026-12-16
 | US-05 | Valorant provider architecture | In Review | `api/app/providers/{base,cache,http}.py`, `api/app/games/valorant/riot_provider.py`, `api/app/routers/valorant.py` | Riot API key; Production VAL-MATCH access and RSO opt-in for match history | Existing `provider_cache`, match, participant, metric tables | `test_riot_valorant_provider.py`, `test_valorant_api.py` | Riot provider fixture tests pass; live Account-V1/VAL-CONTENT succeed; live VAL-MATCH returns expected 403 for dev key | Riot is the active source; no scraper fallback. Keep API key server-only; complete RSO after Riot approval. |
 | US-06 | Map statistics | In Review | `api/app/games/valorant/metrics.py`, `api/app/games/valorant/service.py`, `api/app/games/valorant/schemas.py`, `frontend/app/components/valorant-workspace.tsx` | US-05; match/round data | Match/participant/metric tables in migration 0002 | `test_valorant_provider_parses_real_fixtures`, `test_valorant_sync_stats_and_rating_endpoints` | Map aggregates, filters, empty state, and map table covered by tests; migration upgrade/downgrade passed | Extend UI tests when a browser test harness is added; verify with full historical sync. |
 | US-08 | Explainable rating | In Review | `api/app/services/rating.py`, `api/app/games/valorant/config.py`, `api/app/games/valorant/service.py`, `frontend/app/components/valorant-workspace.tsx` | Benchmark dataset and metrics | `ratings`, `benchmarks`, `metric_snapshots` tables in migration 0002 | `test_rating.py`, `test_rating_engine_is_explainable_and_weighted` | Percentile interpolation, transparent weights, explanations, estimated labels, persisted ratings, rating-config endpoint, and radar UI implemented | v1 percentiles use transparent configured reference estimates, not measured rank distributions; recalibrate with `benchmarks` data. |
+| US-17 | League of Legends support & game switcher | In Review | `api/app/games/league/*`, `api/app/routers/league.py`, `api/app/schemas.py`, `api/app/main.py`, `api/app/providers/base.py`, `frontend/app/components/game-switcher.tsx`, `frontend/app/components/league-workspace.tsx`, `frontend/app/dashboard/page.tsx`, `frontend/app/globals.css`, `docs/league-data-source.md` | Riot API key enabled for Account-V1, Summoner-V4, League-V4, Match-V5; Data Dragon | No new migration; reuses match/participant/metric/rating/provider-cache tables with `game="league"` | `test_league_provider.py`, `test_league_api.py` | API suite: 37 passed. Frontend lint, typecheck, and build passed. League provider/API tested with mocked Riot transport; no secret required by tests. | Verify live League sync with deployed key; recalibrate v1 League rating reference points with benchmark data; consider RSO binding for verified ownership. |
 | US-09 | Screenshot import | Not Started | Vision/OCR services and security dependencies | Image storage and provider credentials | Match draft/storage later | None | Not run | Implement secure upload, extraction, correction, validation, and persistence. |
 | US-11 | Weakness detection | Not Started | Validated metrics and ratings | AI provider and quotas | None | None | Not run | Generate exactly three evidence-based focus areas or an insufficient-data result. |
 | US-12 | Learning resources | Not Started | US-11 weaknesses and resource provider | YouTube/API provider and quotas | None | None | Not run | Map weaknesses to allowed, relevant learning resources. |
@@ -25,6 +26,7 @@ Last updated: 2026-12-16
 - The active Valorant source has since migrated from the initial op.gg MVP adapter to the Riot Web API; see `docs/valorant-data-source.md`.
 - Initial implementation report: `docs/commits/2026-12-16-valorant-provider-account-linking-and-explainable-ratings.md`.
 - Initial test results are recorded in that report; current Riot migration verification (28 API tests passing) is in `docs/commits/2026-12-16-riot-api-migration.md`.
+- League of Legends support and the dashboard game switcher were added on 2026-12-17 (37 API tests passing); see `docs/commits/2026-12-17-league-of-legends-support.md` and `docs/league-data-source.md`.
 
 ## US-03 Change Record
 

@@ -97,6 +97,30 @@ class NormalizedMatch(NormalizedModel):
     performance_score: float | None = None
     op_score: int | None = None
     round_results: str | None = None
+    # League of Legends specific fields (optional so Valorant matches remain unchanged).
+    cs: int = 0
+    vision_score: int = 0
+    gold_earned: int = 0
+    team_damage: float = 0.0
+    team_position: str | None = None
+    game_duration_seconds: int = 0
+    game_mode: str | None = None
+    champion_key: str | None = None
+    champion_icon: str | None = None
+    opponent_champion: str | None = None
+    opponent_champion_id: str | None = None
+    opponent_champion_key: str | None = None
+    opponent_champion_icon: str | None = None
+    objective_damage: float = 0.0
+    turret_kills: int = 0
+    inhibitor_kills: int = 0
+    double_kills: int = 0
+    triple_kills: int = 0
+    quadra_kills: int = 0
+    penta_kills: int = 0
+    wards_placed: int = 0
+    wards_killed: int = 0
+    control_wards_bought: int = 0
     players: list[dict[str, Any]] = Field(default_factory=list)
     raw: dict[str, Any] = Field(default_factory=dict)
     source_url: str | None = None
