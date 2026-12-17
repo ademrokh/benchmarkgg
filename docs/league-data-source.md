@@ -60,33 +60,72 @@ by the shared rating engine (`api/app/services/rating.py`). Categories are Comba
 transparent v1 estimates rather than measured rank distributions and should be recalibrated with
 stored `benchmark` data later. The configuration is exposed at `GET /league/rating-config`.
 
+## Account ownership and Riot Sign On (RSO)
+
+Every linked account belongs to the Benchmark.gg user who created it. All account listing,
+deletion, League sync, stats, and rating endpoints filter by the authenticated `user_id`; another
+user's account ID returns `404 {"detail":"Linked account not found."}`. A single Benchmark.gg login
+may hold multiple League of Legends accounts, and every owned account is listed and selectable.
+
+Typing a Riot ID only creates an **unverified** account record. It is not proof of ownership.
+Personal League match data (sync, stats, and rating) is locked with HTTP 403 until ownership is
+verified through Riot Sign On:
+
+1. `GET /riot/oauth/start?game=league&region=<platform>` (or `&account_id=<owned unverified id>`)
+   returns an `authorize_url` and sets an HTTP-only, signed `state` cookie bound to the current
+   Benchmark.gg user and requested account/region.
+2. The browser is redirected to `https://auth.riotgames.com/authorize` (`response_type=code`,
+   `scope=openid`).
+3. Riot redirects back to `<API>/riot/oauth/callback`. The API validates the `state` JWT and
+   browser cookie, exchanges the code at `https://auth.riotgames.com/token`, and resolves the
+   signed-in Riot identity via Account-V1 `GET /riot/account/v1/accounts/me`.
+4. The returned PUUID is stored in `game_accounts.provider_account_id` and the account is marked
+   `verified=true`. If the user started verification for a typed Riot ID, that account is updated
+   to the RSO `gameName`/`tagLine` (for example after a Riot ID rename). Existing verified
+   accounts cannot be rebound to a different PUUID.
+5. The API redirects to `<FRONTEND_URL>/dashboard?game=league&account_id=...&league=verified` or
+   with `league_error=...` on failure.
+
+A Benchmark.gg email address is not treated as proof of Riot account ownership; RSO is the
+ownership proof. RSO credentials are only issued by Riot after product approval. When
+`RIOT_RSO_CLIENT_ID`, `RIOT_RSO_CLIENT_SECRET`, and `RIOT_RSO_REDIRECT_URI` are not configured,
+`/riot/oauth/start` returns HTTP 503 with an explicit configuration message and unverified
+accounts remain locked. The redirect URI registered with Riot must exactly match
+`RIOT_RSO_REDIRECT_URI` and point at `<API origin>/riot/oauth/callback`.
+
 ## API endpoints
 
 | Method | Path | Purpose |
 |---|---|---|
+| `GET` | `/riot/oauth/start` | Start Riot Sign On verification for an owned League account or an owned region (authenticated) |
+| `GET` | `/riot/oauth/callback` | Riot Sign On redirect target; verifies Riot identity and redirects to the dashboard |
 | `GET` | `/league/rating-config` | Return the transparent League rating configuration |
-| `POST` | `/league/accounts/{accountId}/sync` | Sync recent League matches for an owned League account (`queue` defaults to `all`, `limit`) |
+| `POST` | `/league/accounts/{accountId}/sync` | Sync recent League matches for an owned, RSO-verified League account (`queue` defaults to `all`, `limit`) |
 | `GET` | `/league/accounts/{accountId}/stats` | Return League summary, champions, roles, lane matchups, coaching insights, and matches (filters: `queue`, `role`, `champion`) |
 | `GET` | `/league/accounts/{accountId}/rating` | Return the explainable League rating for a queue scope (filter: `queue`) |
 
 All League endpoints require authentication, enforce account ownership, and reject Valorant
-accounts with HTTP 400. Provider 401/403 responses become actionable 503 responses; 404 becomes an
-unknown-Riot-ID response. League sync does not require the Valorant-only RSO verification gate,
-but typing a Riot ID is still not proof of ownership and should eventually be paired with RSO /
-Production API onboarding.
+accounts with HTTP 400. Unverified League accounts receive HTTP 403 with Riot Sign On guidance
+before any Riot provider call is made. Provider 401/403 responses become actionable 503 responses;
+404 becomes an unknown-Riot-ID response.
 
 ## Key and access requirements
 
 - `RIOT_API_KEY` must be enabled for League Account-V1, Summoner-V4, League-V4, and Match-V5.
+- `RIOT_RSO_CLIENT_ID`, `RIOT_RSO_CLIENT_SECRET`, and `RIOT_RSO_REDIRECT_URI` are required for
+  ownership verification and are issued only after Riot approves the product for RSO.
+- `FRONTEND_URL` controls the dashboard redirect after RSO completes (defaults to the first
+  `CORS_ORIGINS` entry).
 - Production deployment and personal-data use should follow Riot's Production key and player
   consent requirements; development keys expire daily and are rate-limited.
-- `RIOT_API_KEY` must never be copied into `frontend/.env.local`, `NEXT_PUBLIC_*`, logs, docs,
-  commits, or client responses.
+- `RIOT_API_KEY`, `RIOT_RSO_CLIENT_SECRET`, and `JWT_SECRET_KEY` must never be copied into
+  `frontend/.env.local`, `NEXT_PUBLIC_*`, logs, docs, commits, or client responses.
 - The backend never sends the Riot token to Data Dragon and never retries around a 401/403.
 
 ## Official references
 
 - [Riot API reference](https://developer.riotgames.com/apis)
+- [Riot Sign On implementation guide](https://docs.google.com/document/d/1_8i2PvPA3edFHIh1IwfO5vs5rcl04O62Xfj0o7zCP3c/edit)
 - [League of Legends API documentation](https://developer.riotgames.com/docs/lol)
 - [Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon)
 - [Developer Portal: keys, response codes, rate limits](https://developer.riotgames.com/docs/portal)

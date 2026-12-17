@@ -55,6 +55,7 @@ class GameAccount(Base):
     region: Mapped[str] = mapped_column(String(16), nullable=False)
     platform: Mapped[str] = mapped_column(String(16), default="pc", nullable=False)
     verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    provider_account_id: Mapped[str | None] = mapped_column(String(160), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),

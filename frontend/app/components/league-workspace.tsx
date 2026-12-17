@@ -1065,8 +1065,41 @@ export default function LeagueWorkspace() {
   }
 
   useEffect(() => {
-    void loadAccounts();
+    const params = new URLSearchParams(window.location.search);
+    const preferredId = params.get("account_id") ?? undefined;
+    const leagueError = params.get("league_error");
+    const verified = params.get("league") === "verified";
+    void loadAccounts(preferredId).then(() => {
+      if (verified) setSyncMessage("Riot account verified. You can sync your League of Legends matches now.");
+      if (leagueError) setError(leagueError);
+    });
+    if (params.has("league") || params.has("league_error") || params.has("account_id")) {
+      params.delete("league");
+      params.delete("league_error");
+      params.delete("account_id");
+      const remaining = params.toString();
+      window.history.replaceState({}, "", `${window.location.pathname}${remaining ? `?${remaining}` : ""}`);
+    }
   }, []);
+
+  async function startRiotOAuth(accountId?: string) {
+    setBusy(true);
+    setError("");
+    setSyncMessage("");
+    try {
+      const params = new URLSearchParams({ game: "league" });
+      if (accountId) {
+        params.set("account_id", accountId);
+      } else {
+        params.set("region", region);
+      }
+      const result = await apiFetch<{ authorize_url: string }>(`/riot/oauth/start?${params.toString()}`);
+      window.location.assign(result.authorize_url);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not start Riot Sign On verification.");
+      setBusy(false);
+    }
+  }
 
   const selectedAccount = useMemo(
     () => accounts.find((item) => item.id === selectedId) ?? null,
@@ -1166,8 +1199,8 @@ export default function LeagueWorkspace() {
               maxLength={64}
             />
             <small>
-              Riot ID entry does not prove ownership. Match history is read from Riot&apos;s official Match-V5 API, and
-              the server&apos;s Riot key must be enabled for League match data.
+              Riot ID entry saves the account to your login, but it does not prove ownership. Verify through Riot Sign
+              On before syncing personal match data. One Benchmark.gg login can hold multiple League accounts.
             </small>
           </label>
           <label className="form-field">
@@ -1180,9 +1213,19 @@ export default function LeagueWorkspace() {
               ))}
             </select>
           </label>
-          <button className="button button-purple" type="submit" disabled={busy}>
-            Link League account
-          </button>
+          <div className="league-link-actions">
+            <button className="button button-purple" type="submit" disabled={busy}>
+              Add Riot ID
+            </button>
+            <button
+              className="button button-outline"
+              type="button"
+              disabled={busy}
+              onClick={() => void startRiotOAuth()}
+            >
+              Link with Riot Sign On
+            </button>
+          </div>
         </form>
 
         {error && <p className="form-error" role="alert">{error}</p>}
@@ -1203,14 +1246,25 @@ export default function LeagueWorkspace() {
                   </span>
                 </button>
                 <div className="account-actions">
-                  <button
-                    className="button button-green small-button"
-                    type="button"
-                    disabled={busy}
-                    onClick={() => syncAccount(account.id)}
-                  >
-                    {busy ? "Working…" : "Sync"}
-                  </button>
+                  {account.verified ? (
+                    <button
+                      className="button button-green small-button"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => syncAccount(account.id)}
+                    >
+                      {busy ? "Working…" : "Sync"}
+                    </button>
+                  ) : (
+                    <button
+                      className="button button-purple small-button"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void startRiotOAuth(account.id)}
+                    >
+                      Verify with Riot
+                    </button>
+                  )}
                   <button
                     className="text-button danger-button"
                     type="button"
@@ -1227,14 +1281,35 @@ export default function LeagueWorkspace() {
       </section>
 
       {selectedAccount ? (
-        <LeagueReport key={selectedAccount.id} accountId={selectedAccount.id} refreshKey={refreshKey} />
+        selectedAccount.verified ? (
+          <LeagueReport key={selectedAccount.id} accountId={selectedAccount.id} refreshKey={refreshKey} />
+        ) : (
+          <section className="panel empty-state">
+            <p className="panel-kicker">VERIFY OWNERSHIP</p>
+            <h2>Verify {selectedAccount.riot_id} with Riot Sign On.</h2>
+            <p>
+              A typed Riot ID does not prove ownership. Sign in with Riot to confirm this account belongs to you before
+              syncing or viewing personal League match data. If Riot Sign On is not configured on the server, you will
+              see the required server settings in the error message.
+            </p>
+            <button
+              className="button button-purple"
+              type="button"
+              disabled={busy}
+              onClick={() => void startRiotOAuth(selectedAccount.id)}
+            >
+              Verify with Riot Sign On
+            </button>
+          </section>
+        )
       ) : (
         <section className="panel empty-state">
           <p className="panel-kicker">START HERE</p>
           <h2>Link a Riot ID to see your League of Legends profile.</h2>
           <p>
             We read your match history from Riot&apos;s official API, then break down damage, farming, vision, KDA,
-            kill participation, champion pool, and lane matchups so you know exactly what to work on next.
+            kill participation, champion pool, and lane matchups so you know exactly what to work on next. Accounts are
+            private to your Benchmark.gg login.
           </p>
         </section>
       )}

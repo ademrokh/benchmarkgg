@@ -1,16 +1,18 @@
+import asyncio
+import base64
 from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base, get_db
 from app.games.league.config import LEAGUE_RATING_CONFIG
-from app.games.league.riot_provider import RiotLeagueProvider
 from app.games.league.metrics import (
     aggregate_by_champion,
     aggregate_by_role,
@@ -21,12 +23,16 @@ from app.games.league.metrics import (
     rating_metrics_from_summary,
     split_insights,
 )
+from app.games.league.riot_provider import RiotLeagueProvider
 from app.games.valorant.riot_provider import RiotApiClient
 from app.main import app
+from app.models import GameAccount
 from app.providers.base import NormalizedMatch
 from app.routers.league import get_league_provider
+from app.routers.riot_oauth import get_rso_client
 from app.services.rate_limit import limiter
 from app.services.rating import compute_rating
+from app.services.riot_rso import RSO_STATE_COOKIE, RiotRsoClient
 
 
 @pytest.fixture(autouse=True)
@@ -178,6 +184,51 @@ def register(client: TestClient, email: str) -> None:
     assert response.status_code == 201, response.text
 
 
+def verify_account(account_id: str) -> None:
+    with TestSession() as db:
+        account = db.scalar(select(GameAccount).where(GameAccount.id == account_id))
+        assert account is not None
+        account.verified = True
+        db.commit()
+
+
+class FakeRsoClient:
+    def __init__(self, *, configured: bool = True) -> None:
+        self.configured = configured
+        self.identity: dict[str, str] = {}
+        self.exchanged_codes: list[str] = []
+        self.platform_regions: list[str] = []
+
+    def build_authorize_url(self, state: str) -> str:
+        return (
+            "https://auth.riotgames.com/authorize?"
+            f"client_id=test-client&redirect_uri=http%3A%2F%2Flocalhost%2Fcallback"
+            f"&response_type=code&scope=openid&state={state}"
+        )
+
+    async def exchange_code(self, code: str) -> str:
+        self.exchanged_codes.append(code)
+        return "rso-access-token"
+
+    async def fetch_account_me(self, access_token: str, platform_region: str) -> dict[str, str]:
+        assert access_token == "rso-access-token"
+        self.platform_regions.append(platform_region)
+        return dict(self.identity)
+
+    async def aclose(self) -> None:
+        return None
+
+
+def rso_state_from_response(response: httpx.Response) -> str:
+    authorize_url = response.json()["authorize_url"]
+    return parse_qs(urlparse(authorize_url).query)["state"][0]
+
+
+def redirect_query(response: httpx.Response) -> dict[str, str]:
+    parsed = urlparse(response.headers["location"])
+    return {key: values[0] for key, values in parse_qs(parsed.query).items()}
+
+
 def test_league_metrics_summary_matchups_and_insights() -> None:
     matches = [make_match(index, spec) for index, spec in enumerate(MATCHES)]
     summary = compute_summary(matches)
@@ -294,6 +345,7 @@ def test_league_sync_defaults_to_all_queues() -> None:
                 json={"game": "league", "riot_id": "AllQueues#EUW", "region": "euw"},
             )
             assert created.status_code == 201, created.text
+            verify_account(created.json()["id"])
             sync = client.post(f"/league/accounts/{created.json()['id']}/sync", json={})
             assert sync.status_code == 200, sync.text
             assert sync.json()["queue"] == "all"
@@ -323,6 +375,16 @@ def test_league_account_linking_ownership_and_sync_stats_rating() -> None:
             account_id = created.json()["id"]
             assert created.json()["game"] == "league"
             assert created.json()["region"] == "euw"
+            assert created.json()["verified"] is False
+
+            unverified_sync = client.post(
+                f"/league/accounts/{account_id}/sync",
+                json={"queue": "ranked_solo", "limit": 20},
+            )
+            assert unverified_sync.status_code == 403
+            assert "Riot Sign On" in unverified_sync.json()["detail"]
+            assert client.get(f"/league/accounts/{account_id}/stats").status_code == 403
+            assert client.get(f"/league/accounts/{account_id}/rating").status_code == 403
 
             valorant_account = client.post(
                 "/accounts",
@@ -339,6 +401,7 @@ def test_league_account_linking_ownership_and_sync_stats_rating() -> None:
                 == 400
             )
 
+            verify_account(account_id)
             unsynced = client.get(f"/league/accounts/{account_id}/stats")
             assert unsynced.status_code == 404
 
@@ -464,6 +527,7 @@ def test_league_sync_falls_back_to_all_queues_when_ranked_is_empty() -> None:
                 json={"game": "league", "riot_id": "Casual#EUW", "region": "euw"},
             )
             account_id = created.json()["id"]
+            verify_account(account_id)
 
             # Queue "ranked_flex" has no matches with the fake provider; ranked accounts fall back to all.
             original = fake_provider.fetch_matches
@@ -566,6 +630,7 @@ def test_league_sync_uses_riot_provider_end_to_end_with_mock_transport() -> None
                 json={"game": "league", "riot_id": "RiotOne#EUW", "region": "euw"},
             )
             account_id = created.json()["id"]
+            verify_account(account_id)
             sync = client.post(
                 f"/league/accounts/{account_id}/sync",
                 json={"queue": "ranked_solo", "limit": 5},
@@ -614,6 +679,7 @@ def test_league_sync_error_is_actionable_for_forbidden_riot_key() -> None:
                 "/accounts",
                 json={"game": "league", "riot_id": "Denied#EUW", "region": "euw"},
             )
+            verify_account(created.json()["id"])
             response = client.post(
                 f"/league/accounts/{created.json()['id']}/sync",
                 json={"queue": "ranked_solo", "limit": 5},
@@ -624,4 +690,323 @@ def test_league_sync_error_is_actionable_for_forbidden_riot_key() -> None:
     finally:
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_league_provider, None)
+        Base.metadata.drop_all(bind=test_engine)
+
+def test_riot_oauth_requires_auth_and_configuration() -> None:
+    Base.metadata.create_all(bind=test_engine)
+    app.dependency_overrides[get_db] = override_get_db
+    fake_rso = FakeRsoClient(configured=False)
+
+    async def override_rso_client():
+        yield fake_rso
+
+    app.dependency_overrides[get_rso_client] = override_rso_client
+    try:
+        with TestClient(app) as client:
+            assert client.get("/riot/oauth/start").status_code == 401
+            register(client, "rso-unconfigured@example.com")
+            response = client.get("/riot/oauth/start", params={"game": "league", "region": "euw"})
+            assert response.status_code == 503
+            assert "RIOT_RSO_CLIENT_ID" in response.json()["detail"]
+            assert client.get("/riot/oauth/start", params={"game": "valorant"}).status_code == 400
+
+            cancelled = client.get(
+                "/riot/oauth/callback",
+                params={"error": "access_denied"},
+                follow_redirects=False,
+            )
+            assert cancelled.status_code == 303
+            assert "cancelled" in redirect_query(cancelled)["league_error"]
+            missing = client.get("/riot/oauth/callback", follow_redirects=False)
+            assert missing.status_code == 303
+            assert "missing" in redirect_query(missing)["league_error"]
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_rso_client, None)
+        Base.metadata.drop_all(bind=test_engine)
+
+
+def test_riot_oauth_verifies_accounts_and_preserves_per_user_isolation() -> None:
+    Base.metadata.create_all(bind=test_engine)
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_league_provider] = override_provider
+    fake_rso = FakeRsoClient()
+
+    async def override_rso_client():
+        yield fake_rso
+
+    app.dependency_overrides[get_rso_client] = override_rso_client
+    try:
+        with TestClient(app) as client:
+            register(client, "rso-owner@example.com")
+            first = client.post(
+                "/accounts",
+                json={"game": "league", "riot_id": "Main#EUW", "region": "euw"},
+            )
+            second = client.post(
+                "/accounts",
+                json={"game": "league", "riot_id": "Alt#EUNE", "region": "eune"},
+            )
+            assert first.status_code == 201, first.text
+            assert second.status_code == 201, second.text
+            first_id = first.json()["id"]
+            second_id = second.json()["id"]
+
+            listed = client.get("/accounts", params={"game": "league"})
+            assert listed.status_code == 200
+            assert {item["id"] for item in listed.json()} == {first_id, second_id}
+            assert all(item["verified"] is False for item in listed.json())
+            assert client.get(f"/league/accounts/{first_id}/stats").status_code == 403
+            assert client.post(f"/league/accounts/{first_id}/sync", json={}).status_code == 403
+            assert client.get(f"/league/accounts/{first_id}/rating").status_code == 403
+
+            bad_region = client.get("/riot/oauth/start", params={"game": "league", "region": "mars"})
+            assert bad_region.status_code == 400
+
+            start = client.get("/riot/oauth/start", params={"game": "league", "account_id": first_id})
+            assert start.status_code == 200, start.text
+            state = rso_state_from_response(start)
+            assert "https://auth.riotgames.com/authorize" in start.json()["authorize_url"]
+            assert RSO_STATE_COOKIE in client.cookies
+
+            with TestClient(app) as other_browser:
+                rejected = other_browser.get(
+                    "/riot/oauth/callback",
+                    params={"code": "code-main", "state": state},
+                    follow_redirects=False,
+                )
+                assert rejected.status_code == 303
+                rejected_query = redirect_query(rejected)
+                assert "did not match this browser session" in rejected_query["league_error"]
+                assert "account_id" not in rejected_query
+            assert client.get(f"/league/accounts/{first_id}/stats").status_code == 403
+
+            restart = client.get("/riot/oauth/start", params={"game": "league", "account_id": first_id})
+            assert restart.status_code == 200
+            state = rso_state_from_response(restart)
+            fake_rso.identity = {"puuid": "puuid-main", "gameName": "Main", "tagLine": "EUW"}
+            callback = client.get(
+                "/riot/oauth/callback",
+                params={"code": "code-main", "state": state},
+                follow_redirects=False,
+            )
+            assert callback.status_code == 303
+            callback_query = redirect_query(callback)
+            assert callback_query["league"] == "verified"
+            assert callback_query["game"] == "league"
+            assert callback_query["account_id"] == first_id
+            assert fake_rso.exchanged_codes == ["code-main"]
+            assert fake_rso.platform_regions[-1] == "euw1"
+
+            with TestSession() as db:
+                account = db.scalar(select(GameAccount).where(GameAccount.id == first_id))
+                assert account is not None
+                assert account.verified is True
+                assert account.provider_account_id == "puuid-main"
+
+            assert client.get(f"/league/accounts/{first_id}/stats").status_code == 404
+            sync = client.post(f"/league/accounts/{first_id}/sync", json={"queue": "all", "limit": 20})
+            assert sync.status_code == 200, sync.text
+            assert client.get(f"/league/accounts/{first_id}/stats", params={"queue": "all"}).status_code == 200
+            assert client.get(f"/league/accounts/{second_id}/stats").status_code == 403
+            assert client.get("/riot/oauth/start", params={"game": "league", "account_id": first_id}).status_code == 400
+
+            start_second = client.get("/riot/oauth/start", params={"game": "league", "account_id": second_id})
+            assert start_second.status_code == 200
+            state_second = rso_state_from_response(start_second)
+            fake_rso.identity = {"puuid": "puuid-alt", "gameName": "Alt", "tagLine": "EUNE"}
+            callback_second = client.get(
+                "/riot/oauth/callback",
+                params={"code": "code-alt", "state": state_second},
+                follow_redirects=False,
+            )
+            assert callback_second.status_code == 303
+            assert redirect_query(callback_second)["account_id"] == second_id
+            owner_accounts = client.get("/accounts", params={"game": "league"}).json()
+            assert {item["id"] for item in owner_accounts} == {first_id, second_id}
+            assert all(item["verified"] is True for item in owner_accounts)
+            assert client.get(f"/league/accounts/{second_id}/stats").status_code == 404
+
+            client.post("/auth/logout")
+            register(client, "rso-intruder@example.com")
+            assert client.get("/accounts", params={"game": "league"}).json() == []
+            assert client.get(f"/league/accounts/{first_id}/stats").status_code == 404
+            assert client.post(f"/league/accounts/{first_id}/sync", json={}).status_code == 404
+            assert client.get(f"/league/accounts/{first_id}/rating").status_code == 404
+            assert client.delete(f"/accounts/{first_id}").status_code == 404
+            assert client.get("/riot/oauth/start", params={"game": "league", "account_id": first_id}).status_code == 404
+
+            intruder_start = client.get("/riot/oauth/start", params={"game": "league", "region": "na"})
+            assert intruder_start.status_code == 200
+            intruder_state = rso_state_from_response(intruder_start)
+            fake_rso.identity = {"puuid": "puuid-intruder", "gameName": "Intruder", "tagLine": "NA1"}
+            intruder_callback = client.get(
+                "/riot/oauth/callback",
+                params={"code": "code-intruder", "state": intruder_state},
+                follow_redirects=False,
+            )
+            assert intruder_callback.status_code == 303
+            intruder_query = redirect_query(intruder_callback)
+            assert intruder_query["league"] == "verified"
+            intruder_id = intruder_query["account_id"]
+            intruder_accounts = client.get("/accounts", params={"game": "league"}).json()
+            assert [item["id"] for item in intruder_accounts] == [intruder_id]
+            assert intruder_accounts[0]["riot_id"] == "Intruder#NA1"
+            assert intruder_accounts[0]["verified"] is True
+            assert client.get(f"/league/accounts/{first_id}/stats").status_code == 404
+            with TestSession() as db:
+                owner_first = db.scalar(select(GameAccount).where(GameAccount.id == first_id))
+                intruder_account = db.scalar(select(GameAccount).where(GameAccount.id == intruder_id))
+                assert owner_first is not None and owner_first.verified is True
+                assert intruder_account is not None and intruder_account.user_id != owner_first.user_id
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_league_provider, None)
+        app.dependency_overrides.pop(get_rso_client, None)
+        Base.metadata.drop_all(bind=test_engine)
+
+
+def test_riot_oauth_updates_unverified_riot_id_to_rso_identity() -> None:
+    Base.metadata.create_all(bind=test_engine)
+    app.dependency_overrides[get_db] = override_get_db
+    fake_rso = FakeRsoClient()
+
+    async def override_rso_client():
+        yield fake_rso
+
+    app.dependency_overrides[get_rso_client] = override_rso_client
+    try:
+        with TestClient(app) as client:
+            register(client, "rso-rename@example.com")
+            created = client.post(
+                "/accounts",
+                json={"game": "league", "riot_id": "OldName#EUW", "region": "euw"},
+            )
+            assert created.status_code == 201
+            account_id = created.json()["id"]
+            start = client.get("/riot/oauth/start", params={"game": "league", "account_id": account_id})
+            assert start.status_code == 200
+            state = rso_state_from_response(start)
+            fake_rso.identity = {"puuid": "puuid-renamed", "gameName": "NewName", "tagLine": "EUW"}
+            callback = client.get(
+                "/riot/oauth/callback",
+                params={"code": "code-renamed", "state": state},
+                follow_redirects=False,
+            )
+            assert callback.status_code == 303
+            assert redirect_query(callback)["account_id"] == account_id
+
+            accounts = client.get("/accounts", params={"game": "league"}).json()
+            assert len(accounts) == 1
+            assert accounts[0]["id"] == account_id
+            assert accounts[0]["riot_id"] == "NewName#EUW"
+            assert accounts[0]["verified"] is True
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_rso_client, None)
+        Base.metadata.drop_all(bind=test_engine)
+
+def test_riot_rso_client_uses_official_oauth_and_account_endpoints() -> None:
+    seen: dict[str, str | None] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            seen["token_host"] = request.url.host
+            seen["token_auth"] = request.headers.get("authorization")
+            seen["token_body"] = request.content.decode()
+            return httpx.Response(200, json={"access_token": "rso-token", "token_type": "Bearer"})
+        if request.url.path == "/riot/account/v1/accounts/me":
+            seen["me_host"] = request.url.host
+            seen["me_auth"] = request.headers.get("authorization")
+            return httpx.Response(
+                200,
+                json={"puuid": "puuid-123", "gameName": "Verified", "tagLine": "EUW"},
+            )
+        return httpx.Response(404)
+
+    async def scenario() -> None:
+        client = RiotRsoClient(
+            client_id="rso-client",
+            client_secret="rso-secret",
+            redirect_uri="http://localhost:8000/riot/oauth/callback",
+            transport=httpx.MockTransport(handler),
+        )
+        try:
+            authorize_url = client.build_authorize_url("signed-state")
+            parsed = urlparse(authorize_url)
+            assert parsed.scheme == "https"
+            assert parsed.netloc == "auth.riotgames.com"
+            assert parsed.path == "/authorize"
+            query = {key: values[0] for key, values in parse_qs(parsed.query).items()}
+            assert query["client_id"] == "rso-client"
+            assert query["response_type"] == "code"
+            assert query["scope"] == "openid"
+            assert query["state"] == "signed-state"
+            assert query["redirect_uri"] == "http://localhost:8000/riot/oauth/callback"
+
+            token = await client.exchange_code("auth-code")
+            assert token == "rso-token"
+            expected_auth = "Basic " + base64.b64encode(b"rso-client:rso-secret").decode()
+            assert seen["token_auth"] == expected_auth
+            assert seen["token_host"] == "auth.riotgames.com"
+            body = parse_qs(seen["token_body"] or "")
+            assert body["grant_type"] == ["authorization_code"]
+            assert body["code"] == ["auth-code"]
+            assert body["redirect_uri"] == ["http://localhost:8000/riot/oauth/callback"]
+
+            identity = await client.fetch_account_me(token, "euw")
+            assert identity["puuid"] == "puuid-123"
+            assert seen["me_host"] == "europe.api.riotgames.com"
+            assert seen["me_auth"] == "Bearer rso-token"
+        finally:
+            await client.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_riot_oauth_callback_rejects_rebinding_verified_account_to_another_puuid() -> None:
+    Base.metadata.create_all(bind=test_engine)
+    app.dependency_overrides[get_db] = override_get_db
+    fake_rso = FakeRsoClient()
+
+    async def override_rso_client():
+        yield fake_rso
+
+    app.dependency_overrides[get_rso_client] = override_rso_client
+    try:
+        with TestClient(app) as client:
+            register(client, "rso-rebind@example.com")
+            created = client.post(
+                "/accounts",
+                json={"game": "league", "riot_id": "Bound#EUW", "region": "euw"},
+            )
+            assert created.status_code == 201, created.text
+            account_id = created.json()["id"]
+            start = client.get("/riot/oauth/start", params={"game": "league", "account_id": account_id})
+            assert start.status_code == 200
+            state = rso_state_from_response(start)
+
+            with TestSession() as db:
+                account = db.scalar(select(GameAccount).where(GameAccount.id == account_id))
+                assert account is not None
+                account.verified = True
+                account.provider_account_id = "puuid-first"
+                db.commit()
+
+            fake_rso.identity = {"puuid": "puuid-different", "gameName": "Bound", "tagLine": "EUW"}
+            rejected = client.get(
+                "/riot/oauth/callback",
+                params={"code": "code-different", "state": state},
+                follow_redirects=False,
+            )
+            assert rejected.status_code == 303
+            assert "different Riot account" in redirect_query(rejected)["league_error"]
+
+            with TestSession() as db:
+                account = db.scalar(select(GameAccount).where(GameAccount.id == account_id))
+                assert account is not None
+                assert account.provider_account_id == "puuid-first"
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_rso_client, None)
         Base.metadata.drop_all(bind=test_engine)

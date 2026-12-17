@@ -33,6 +33,11 @@ Configure the service through `api/.env`:
 | `AUTH_PROVIDER` | `legacy` | `legacy` accepts FastAPI cookies; `neon` accepts Neon bearer JWTs |
 | `NEON_AUTH_BASE_URL` | unset | Managed Neon Auth URL; required when `AUTH_PROVIDER=neon` |
 | `NEON_AUTH_JWKS_URL` | `<NEON_AUTH_BASE_URL>/.well-known/jwks.json` | Optional explicit JWKS endpoint override |
+| `RIOT_API_KEY` | unset | Server-only Riot Web API key (League/VALORANT) |
+| `RIOT_RSO_CLIENT_ID` | unset | Riot Sign On OAuth client ID (issued after Riot approval) |
+| `RIOT_RSO_CLIENT_SECRET` | unset | Riot Sign On OAuth client secret; server-only |
+| `RIOT_RSO_REDIRECT_URI` | unset | Registered RSO redirect URI, `<API origin>/riot/oauth/callback` |
+| `FRONTEND_URL` | first `CORS_ORIGINS` entry | Dashboard URL used after the RSO callback |
 
 Set `JWT_SECRET_KEY` to a unique random value of at least 32 characters for legacy authentication. Production
 requires `ENVIRONMENT=production`, `COOKIE_SECURE=true`, and `COOKIE_SAMESITE=none`.
@@ -85,6 +90,8 @@ alembic revision --autogenerate -m "describe the change"
 | `GET` | `/accounts` | List the signed-in user's linked Riot accounts (optional `game` filter) |
 | `POST` | `/accounts` | Link a Riot ID for `valorant` or `league` |
 | `DELETE` | `/accounts/{accountId}` | Remove an owned linked account |
+| `GET` | `/riot/oauth/start` | Start Riot Sign On verification for an owned League account/region |
+| `GET` | `/riot/oauth/callback` | Riot Sign On redirect callback; verifies the Riot identity and redirects to the dashboard |
 | `GET` | `/valorant/rating-config` | Return the transparent Valorant rating configuration |
 | `POST` | `/valorant/accounts/{accountId}/sync` | Sync recent Valorant matches |
 | `GET` | `/valorant/accounts/{accountId}/stats` | Get Valorant stats, agent/map aggregates, and rating candidates |
@@ -97,8 +104,10 @@ alembic revision --autogenerate -m "describe the change"
 Registration and login are limited to five requests per minute per client IP.
 
 Riot integration: set server-side `RIOT_API_KEY` in `api/.env`. Never expose it through
-`NEXT_PUBLIC_*` variables or return it in API responses. League analytics and endpoint details are
-documented in [docs/league-data-source.md](../docs/league-data-source.md).
+`NEXT_PUBLIC_*` variables or return it in API responses. League personal match access requires Riot
+Sign On ownership verification (`RIOT_RSO_CLIENT_ID`, `RIOT_RSO_CLIENT_SECRET`,
+`RIOT_RSO_REDIRECT_URI`); unverified accounts return HTTP 403 until verified. See
+[docs/league-data-source.md](../docs/league-data-source.md) for the flow and access-control rules.
 
 ## Authentication behavior
 

@@ -91,6 +91,13 @@ export default function DashboardPage() {
   }, [router]);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const requestedGame = params.get("game");
+    if (isGameKey(requestedGame)) {
+      window.localStorage.setItem(GAME_STORAGE_KEY, requestedGame);
+      queueMicrotask(() => setGame(requestedGame));
+      return;
+    }
     const stored = window.localStorage.getItem(GAME_STORAGE_KEY);
     if (isGameKey(stored)) {
       queueMicrotask(() => setGame(stored));
