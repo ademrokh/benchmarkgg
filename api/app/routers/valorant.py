@@ -3,8 +3,11 @@ from collections.abc import AsyncIterator
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from app.core.config import VALORANT_PROVIDER
 from app.core.database import get_db
 from app.games.valorant.config import VALORANT_RATING_CONFIG
+from app.games.valorant.henrik_provider import HenrikValorantProvider
+from app.games.valorant.provider import OpGgValorantProvider
 from app.games.valorant.riot_provider import RiotValorantProvider
 from app.games.valorant.schemas import (
     ValorantRatingResponse,
@@ -33,7 +36,12 @@ router = APIRouter(prefix="/valorant", tags=["valorant"])
 
 
 async def get_valorant_provider() -> AsyncIterator[GameProvider]:
-    provider = RiotValorantProvider()
+    if VALORANT_PROVIDER == "henrik":
+        provider = HenrikValorantProvider()
+    elif VALORANT_PROVIDER == "opgg":
+        provider = OpGgValorantProvider()
+    else:
+        provider = RiotValorantProvider()
     try:
         yield provider
     finally:
@@ -60,12 +68,15 @@ def _normalize_queue_filter(queue: str | None) -> str | None:
 
 def _translate_provider_error(exc: Exception) -> HTTPException:
     if isinstance(exc, ProviderAuthorizationError):
-        return HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
+        detail = "Data source access was denied. Check the server-side provider credentials."
+        if "VAL-MATCH-V1" in str(exc) or "Riot" in str(exc):
+            detail = (
                 "Riot API access was denied. Check that RIOT_API_KEY is valid; player match history additionally "
                 "requires Riot-approved Production API access and RSO player opt-in."
-            ),
+            )
+        return HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=detail,
         )
     if isinstance(exc, ProviderBlockedError):
         return HTTPException(
@@ -73,7 +84,7 @@ def _translate_provider_error(exc: Exception) -> HTTPException:
             detail="The data source blocked or rate-limited the request. Try again later.",
         )
     if isinstance(exc, ProviderNotFoundError):
-        return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Riot ID was not found at the data source.")
+        return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account was not found at the data source.")
     if isinstance(exc, ProviderUnavailableError):
         return HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,

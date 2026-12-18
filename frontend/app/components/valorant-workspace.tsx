@@ -588,7 +588,7 @@ export default function ValorantWorkspace() {
       });
       setSyncMessage(
         result.matches_fetched === 0
-          ? "Sync completed, but Riot returned no recent matches for this account."
+          ? "Sync completed, but op.gg returned no recent matches for this account."
           : `Synced ${result.matches_fetched} matches (${result.matches_stored} new, ${result.matches_existing} already stored).`,
       );
       setRefreshKey((value) => value + 1);
@@ -619,7 +619,7 @@ export default function ValorantWorkspace() {
               minLength={3}
               maxLength={64}
             />
-            <small>Riot ID entry does not prove ownership. Riot Sign On is not configured yet; personal match history also requires Production API access.</small>
+            <small>Valorant match history is currently read from op.gg public profile data.</small>
           </label>
           <label className="form-field">
             <span>Region</span>
@@ -659,7 +659,7 @@ export default function ValorantWorkspace() {
                   <strong>{account.riot_id}</strong>
                   <span>
                     {account.region.toUpperCase()} · {account.platform.toUpperCase()} ·{" "}
-                    {account.verified ? "Verified" : "Unverified"}
+                    {account.verified ? "Verified" : "Public profile"}
                   </span>
                 </button>
                 <div className="account-actions">
@@ -693,8 +693,8 @@ export default function ValorantWorkspace() {
           <p className="panel-kicker">START HERE</p>
           <h2>Link a Riot ID to see your Valorant profile.</h2>
           <p>
-            We read opted-in match history from Riot&apos;s official API, normalize every match, and explain each rating
-            category with the metrics behind it.
+            We read public profile match history from op.gg, normalize every match, and explain each rating category
+            with the metrics behind it.
           </p>
         </section>
       )}

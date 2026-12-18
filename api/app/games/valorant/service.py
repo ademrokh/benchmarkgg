@@ -35,6 +35,8 @@ def _source_details(matches: list[NormalizedMatch]) -> tuple[str, str]:
         return "riot", "Official Riot Games API data (player opt-in required)"
     if providers == {"opgg", "op.gg"}:
         return "op.gg", "Legacy op.gg data captured before migration to Riot API"
+    if providers == {"henrik"}:
+        return "henrik", "HenrikDev public Valorant API data"
     if len(providers) > 1:
         return "multiple", "Mixed historical and official provider data"
     if providers:

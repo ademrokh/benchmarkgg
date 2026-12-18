@@ -14,8 +14,9 @@ The current foundation includes:
 - A FastAPI service for application APIs, analytics, AI tools, and dual-mode authentication
 - Local SQLite and production-ready Neon PostgreSQL database support
 
-Live Riot match-history access depends on the configured `RIOT_API_KEY` being enabled for the
-required endpoints; see [League data source](docs/league-data-source.md) and
+VALORANT currently uses op.gg public profile data. League of Legends uses Riot's official API and
+requires `RIOT_API_KEY` to be enabled for the required endpoints. See
+[League data source](docs/league-data-source.md) and
 [Valorant data source](docs/valorant-data-source.md).
 
 ## Repository layout

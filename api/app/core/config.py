@@ -1,19 +1,19 @@
 import os
 
-
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./benchmarkgg.db")
 ENVIRONMENT = os.getenv("ENVIRONMENT", "development").lower()
 AUTH_PROVIDER = os.getenv("AUTH_PROVIDER", "legacy").lower()
 API_PUBLIC_URL = os.getenv("API_PUBLIC_URL", "http://localhost:8000").rstrip("/")
 NEON_AUTH_BASE_URL = os.getenv("NEON_AUTH_BASE_URL", "").rstrip("/")
 RIOT_API_KEY = os.getenv("RIOT_API_KEY", "").strip()
+HENRIK_API_KEY = os.getenv("HENRIK_API_KEY", "").strip()
+VALORANT_PROVIDER = os.getenv("VALORANT_PROVIDER", "henrik").lower()
 RIOT_API_USER_AGENT = os.getenv(
     "RIOT_API_USER_AGENT",
     "Benchmark.gg development app (contact: support@benchmarkgg.app)",
 ).strip()
-NEON_AUTH_JWKS_URL = os.getenv(
-    "NEON_AUTH_JWKS_URL",
-    f"{NEON_AUTH_BASE_URL}/.well-known/jwks.json" if NEON_AUTH_BASE_URL else "",
+NEON_AUTH_JWKS_URL = os.getenv("NEON_AUTH_JWKS_URL", "").strip() or (
+    f"{NEON_AUTH_BASE_URL}/.well-known/jwks.json" if NEON_AUTH_BASE_URL else ""
 )
 JWT_SECRET_KEY = os.getenv(
     "JWT_SECRET_KEY",
@@ -46,6 +46,9 @@ REFRESH_COOKIE = "benchmark_refresh"
 
 if AUTH_PROVIDER not in {"legacy", "neon"}:
     raise RuntimeError("AUTH_PROVIDER must be 'legacy' or 'neon'.")
+
+if VALORANT_PROVIDER not in {"henrik", "opgg", "riot"}:
+    raise RuntimeError("VALORANT_PROVIDER must be 'henrik', 'opgg', or 'riot'.")
 
 if AUTH_PROVIDER == "neon" and not NEON_AUTH_JWKS_URL:
     raise RuntimeError("NEON_AUTH_BASE_URL or NEON_AUTH_JWKS_URL is required for Neon auth.")

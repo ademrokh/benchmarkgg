@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Generator
 
 from fastapi.testclient import TestClient
@@ -57,6 +58,18 @@ def register(client: TestClient, email: str) -> None:
         json={"email": email, "password": "correct horse battery"},
     )
     assert response.status_code == 201, response.text
+
+
+def test_default_valorant_provider_is_henrik() -> None:
+    async def scenario() -> None:
+        generator = get_valorant_provider()
+        provider = await generator.__anext__()
+        try:
+            assert provider.provider_name == "henrik"
+        finally:
+            await generator.aclose()
+
+    asyncio.run(scenario())
 
 
 def test_riot_account_linking_and_ownership_isolation() -> None:

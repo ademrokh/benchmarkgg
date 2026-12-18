@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
 
@@ -21,12 +21,12 @@ from app.providers.cache import get_cached, make_cache_key, set_cached
 from app.providers.http import ProviderHttpClient, ProviderHttpConfig
 
 DEFAULT_STATS_ACTION = os.getenv(
-    "OPGG_VALORANT_STATS_ACTION",
+    "VALORANT_STATS_ACTION",
     "40f84215c0839269c5bc24e38b0a8c5d0ecbf5de08",
 )
 DEFAULT_MATCHES_ACTION = os.getenv(
-    "OPGG_VALORANT_MATCHES_ACTION",
-    "4049a0e3f627049acc6980e87b25b22afb6b2a40a3",
+    "VALORANT_MATCHES_ACTION",
+    "40519377a1d955e0e2cdc975e138b059b2014a8322",
 )
 
 RANK_NAMES = {
@@ -157,8 +157,8 @@ def _parse_action_payload(text: str, label: str) -> Any:
 
 def _to_utc(value: datetime) -> datetime:
     if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
 
 
 class OpGgValorantProvider(GameProvider):
@@ -167,8 +167,8 @@ class OpGgValorantProvider(GameProvider):
     robots.txt allows general crawling of op.gg. Fetching is throttled, cached
     in PostgreSQL, and stops immediately on 403/429 by the shared HTTP client.
     Server action ids are undocumented and can rotate when op.gg redeploys;
-    override them with ``OPGG_VALORANT_STATS_ACTION`` and
-    ``OPGG_VALORANT_MATCHES_ACTION`` if needed.
+    override them with ``VALORANT_STATS_ACTION`` and
+    ``VALORANT_MATCHES_ACTION`` if needed.
     """
 
     game = GAME_VALORANT
