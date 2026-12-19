@@ -1,14 +1,14 @@
 # Benchmark.gg — Work Summary and User Testing Guide
 
-Date: 2026-12-16
+Date: 2026-12-19
 Owner: Dev A
 Scope: Valorant end-to-end slice, shared provider architecture, Riot ID linking, map statistics, explainable ratings, dashboard UI, documentation, and tests.
 
 ---
 
-## Current Riot API status
+## Current data-source status
 
-The active Valorant provider is Riot's API, not op.gg. The configured development key resolves accounts and content, but Riot currently returns 403 for VAL-MATCH-V1. A live match sync will not succeed until Riot approves Production API access and RSO opt-in is implemented/configured. See `docs/valorant-data-source.md` before attempting a live sync.
+The active Valorant provider is HenrikDev, selected by `VALORANT_PROVIDER=henrik`. The legacy op.gg and Riot Valorant adapters remain available only for explicit opt-in. League of Legends uses the official Riot Account-V1, Summoner-V4, League-V4, and Match-V5 APIs. Riot Valorant personal match-history access remains separate: the Riot VAL-MATCH-V1 development-key flow is blocked until Production API approval and RSO opt-in are available.
 
 ## Part 1 — Work Summary
 
@@ -130,6 +130,168 @@ Not yet verified live: deployed Vercel/Neon environment, Docker Compose runtime,
 - No per-user rate limit on sync endpoints yet.
 - Screenshot import (US-09), weakness detection (US-11), learning resources (US-12), scoreboard AI analysis (US-13), organizations/events/VOD (US-14–16), and shared League UI are not implemented yet.
 - Frontend live browser flow with Neon Auth was not exercised in this environment; local API testing uses `AUTH_PROVIDER=legacy` cookies, while the frontend uses Neon Auth and requires `AUTH_PROVIDER=neon` on the API plus matching Neon configuration.
+
+---
+
+## Live verification report — 2026-12-19
+
+This report records the live provider and backend verification performed for Dev A's two remaining live-data acceptance items:
+
+1. Active HenrikDev Valorant provider.
+2. Official Riot League of Legends provider.
+
+### Test scope
+
+The verification was intentionally split into two independent layers:
+
+- **Direct live HTTP checks** confirmed that the configured server-side credentials could reach the external provider and return the expected account/match data.
+- **Backend service-path checks** exercised the application's provider adapters, sync service, database persistence, and rating calculation using a fresh temporary SQLite database.
+
+The API keys were read from `api/.env` by the test process. They were not printed, committed, added to frontend configuration, or included in the report.
+
+### Environment and safety controls
+
+- Backend virtual environment: `api/.venv`
+- Environment file: `api/.env`
+- `VALORANT_PROVIDER=henrik`
+- `HENRIK_API_KEY` configured
+- `RIOT_API_KEY` configured
+- Database for the service-path check: a fresh temporary SQLite file outside the repository
+- External requests used the provider's official URLs and server-side authentication headers
+- The temporary database was deleted after the checks
+- No repository source files or production database records were changed by the live checks
+
+### 1. HenrikDev Valorant live provider check
+
+Test account:
+
+- Riot ID: `Njk#tun`
+- Region: `eu`
+- Platform: `pc`
+- Queue: `competitive`
+- Requested match limit: `3`
+
+#### Direct live HTTP result
+
+The following provider endpoints were called directly:
+
+- `GET https://api.henrikdev.xyz/valorant/v1/account/Njk/tun`
+- `GET https://api.henrikdev.xyz/valorant/v4/matches/eu/pc/Njk/tun`
+
+Observed result:
+
+| Check | Result |
+|---|---|
+| Account endpoint HTTP status | `200` |
+| Returned account name/tag | `Njk#tun` |
+| Match endpoint HTTP status | `200` |
+| Match records returned | `3` |
+
+This confirms that the configured HenrikDev key is accepted and that the active account/match endpoints return usable live data.
+
+#### Full backend sync/persistence/rating result
+
+The application's `HenrikValorantProvider` and `sync_valorant_account` service were exercised with the same account and a `3`-match limit.
+
+Observed result:
+
+| Check | Result |
+|---|---|
+| Provider source | `henrik` |
+| Profile name/tag | `Njk#tun` |
+| Matches fetched | `3` |
+| Matches newly stored | `3` |
+| Database match rows for Valorant | `3` |
+| Calculated rating | `65.26` |
+
+The database was queried after the sync to confirm that the three returned matches were actually persisted. The sync service therefore completed the live provider call, normalized match handling, database persistence, and rating calculation.
+
+### 2. Riot League of Legends live provider check
+
+Test account:
+
+- Riot ID: `Hide on bush#KR1`
+- Region/platform: `kr`
+- Queue scope: `all`
+- Requested match limit: `3`
+
+#### Direct live HTTP result
+
+The following provider endpoints were called directly:
+
+- `GET https://asia.api.riotgames.com/riot/account/v1/accounts/by-riot-id/Hide%20on%20bush/KR1`
+- `GET https://asia.api.riotgames.com/lol/match/v5/matches/by-puuid/{puuid}/ids`
+
+Observed result:
+
+| Check | Result |
+|---|---|
+| Account endpoint HTTP status | `200` |
+| Returned account name/tag | `Hide on bush#KR1` |
+| Match-ID endpoint HTTP status | `200` |
+| Match IDs returned | `3` |
+
+This confirms that the configured Riot key is accepted for the account-routing cluster and Match-V5 match-list endpoint used by the League provider.
+
+#### Full backend sync/persistence/rating result
+
+The application's `RiotLeagueProvider` and `sync_league_account` service were exercised with the same account and a `3`-match limit.
+
+Observed result:
+
+| Check | Result |
+|---|---|
+| Provider source | `riot` |
+| Profile name/tag | `Hide on bush#KR1` |
+| Matches fetched | `3` |
+| Matches newly stored | `3` |
+| Database match rows for League | `3` |
+| Calculated rating | `56.32` |
+
+The database was queried after the sync to confirm that the three returned matches were actually persisted. The sync service therefore completed account resolution, match-list retrieval, match-detail normalization, database persistence, and rating calculation.
+
+### Independent confirmation
+
+The direct HTTP checks and the full backend service checks were run separately:
+
+- Direct HTTP checks confirmed external provider availability and credential acceptance.
+- Backend service checks confirmed application-level normalization, persistence, and rating behavior.
+- Database counts were queried after the service checks rather than inferred from the sync response.
+
+The live outputs were reproducible in separate runs:
+
+- HenrikDev: account `200`, match endpoint `200`, `3` matches, sync `3/3`, rating `65.26`.
+- League: account `200`, match-ID endpoint `200`, `3` IDs, sync `3/3`, rating `56.32`.
+
+### Verification conclusion
+
+The live provider and backend sync/persistence/rating paths are confirmed for:
+
+- **Dev A item 1 — HenrikDev Valorant:** complete.
+- **Dev A item 2 — Riot League:** complete.
+
+The existing project tracker should reflect:
+
+- US-04: Done.
+- US-05: Done.
+- US-17: live provider/sync verification complete, with rating calibration and RSO ownership work still outstanding.
+
+### What this live verification does not cover
+
+This report does **not** claim that the following have been verified:
+
+- Authenticated `/valorant/.../sync` or `/league/.../sync` HTTP route behavior.
+- Neon Auth login/session behavior.
+- Frontend dashboard behavior.
+- Deployed Vercel/Neon/API configuration.
+- Docker Compose runtime.
+- GitHub Actions execution.
+- Full historical match synchronization.
+- Riot Valorant personal match-history access.
+- Riot RSO ownership verification.
+- Rating recalibration from measured benchmark distributions.
+
+Those items remain separate acceptance or future work.
 
 ---
 
