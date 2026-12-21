@@ -8,7 +8,7 @@ Scope: Valorant end-to-end slice, shared provider architecture, Riot ID linking,
 
 ## Current data-source status
 
-The active Valorant provider is HenrikDev, selected by `VALORANT_PROVIDER=henrik`. The legacy op.gg and Riot Valorant adapters remain available only for explicit opt-in. League of Legends uses the official Riot Account-V1, Summoner-V4, League-V4, and Match-V5 APIs. Riot Valorant personal match-history access remains separate: the Riot VAL-MATCH-V1 development-key flow is blocked until Production API approval and RSO opt-in are available.
+Valorant is restricted to HenrikDev through `VALORANT_PROVIDER=henrik`; the API rejects any other value. The old op.gg and Riot Valorant adapters remain only as historical reference/tests and are not selectable. League of Legends uses the official Riot Account-V1, Summoner-V4, League-V4, and Match-V5 APIs.
 
 ## Part 1 — Work Summary
 

@@ -3,12 +3,9 @@ from collections.abc import AsyncIterator
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
-from app.core.config import VALORANT_PROVIDER
 from app.core.database import get_db
 from app.games.valorant.config import VALORANT_RATING_CONFIG
 from app.games.valorant.henrik_provider import HenrikValorantProvider
-from app.games.valorant.provider import OpGgValorantProvider
-from app.games.valorant.riot_provider import RiotValorantProvider
 from app.games.valorant.schemas import (
     ValorantRatingResponse,
     ValorantStatsResponse,
@@ -36,12 +33,7 @@ router = APIRouter(prefix="/valorant", tags=["valorant"])
 
 
 async def get_valorant_provider() -> AsyncIterator[GameProvider]:
-    if VALORANT_PROVIDER == "henrik":
-        provider = HenrikValorantProvider()
-    elif VALORANT_PROVIDER == "opgg":
-        provider = OpGgValorantProvider()
-    else:
-        provider = RiotValorantProvider()
+    provider = HenrikValorantProvider()
     try:
         yield provider
     finally:
@@ -109,14 +101,6 @@ async def sync_account(
     db: Session = Depends(get_db),
     provider: GameProvider = Depends(get_valorant_provider),
 ) -> ValorantSyncResponse:
-    if provider.provider_name == "riot" and not account.verified:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=(
-                "Connect and verify this Riot account through Riot Sign On before syncing personal match data. "
-                "Riot RSO is not configured for this application yet."
-            ),
-        )
     try:
         return await sync_valorant_account(
             db,

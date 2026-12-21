@@ -2,7 +2,7 @@ import asyncio
 from collections.abc import Generator
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -10,7 +10,6 @@ from app.core.database import Base, get_db
 from app.games.valorant.provider import OpGgValorantProvider
 from app.providers.base import ProviderAuthorizationError
 from app.main import app
-from app.models import GameAccount
 from app.routers.valorant import get_valorant_provider
 from tests.test_valorant_provider import FakeProviderHttp
 
@@ -38,18 +37,18 @@ async def override_provider():
         await provider.aclose()
 
 
-class ForbiddenRiotProvider:
-    provider_name = "riot"
+class ForbiddenValorantProvider:
+    provider_name = "henrik"
 
     async def fetch_profile(self, *args, **kwargs):
-        raise ProviderAuthorizationError("VAL-MATCH-V1 is not enabled for this key.")
+        raise ProviderAuthorizationError("HenrikDev access was denied.")
 
     async def aclose(self):
         return None
 
 
 async def override_forbidden_provider():
-    yield ForbiddenRiotProvider()
+    yield ForbiddenValorantProvider()
 
 
 def register(client: TestClient, email: str) -> None:
@@ -138,7 +137,7 @@ def test_riot_account_linking_and_ownership_isolation() -> None:
         Base.metadata.drop_all(bind=test_engine)
 
 
-def test_riot_match_history_access_denial_is_actionable() -> None:
+def test_valorant_provider_authorization_error_is_actionable() -> None:
     Base.metadata.create_all(bind=test_engine)
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_valorant_provider] = override_forbidden_provider
@@ -151,27 +150,12 @@ def test_riot_match_history_access_denial_is_actionable() -> None:
             )
             assert created.status_code == 201
             account_id = created.json()["id"]
-            unverified = client.post(
-                f"/valorant/accounts/{account_id}/sync",
-                json={"queue": "competitive", "limit": 20},
-            )
-            assert unverified.status_code == 403
-            assert "Riot Sign On" in unverified.json()["detail"]
-
-            # Simulate the verified state an RSO callback will establish after approval.
-            with TestSession() as db:
-                account = db.scalar(select(GameAccount).where(GameAccount.id == account_id))
-                assert account is not None
-                account.verified = True
-                db.commit()
-
             response = client.post(
                 f"/valorant/accounts/{account_id}/sync",
                 json={"queue": "competitive", "limit": 20},
             )
             assert response.status_code == 503
-            assert "Production API access" in response.json()["detail"]
-            assert "RSO player opt-in" in response.json()["detail"]
+            assert "Data source access was denied" in response.json()["detail"]
     finally:
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_valorant_provider, None)

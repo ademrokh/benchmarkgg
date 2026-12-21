@@ -96,9 +96,9 @@ alembic revision --autogenerate -m "describe the change"
 
 Registration and login are limited to five requests per minute per client IP.
 
-VALORANT uses the HenrikDev adapter by default (`VALORANT_PROVIDER=henrik`). Set server-side
-`HENRIK_API_KEY` in `api/.env`. The legacy op.gg adapter remains available with
-`VALORANT_PROVIDER=opgg`, and the Riot adapter remains available with `VALORANT_PROVIDER=riot`.
+VALORANT is restricted to the HenrikDev adapter (`VALORANT_PROVIDER=henrik`). Set server-side
+`HENRIK_API_KEY` in `api/.env`. The API rejects `VALORANT_PROVIDER=opgg`, `riot`, or any other
+value at startup.
 League uses Riot's API; set server-side `RIOT_API_KEY` in `api/.env`. Never expose provider credentials
 through `NEXT_PUBLIC_*` variables or return them in API responses. League analytics and endpoint
 details are documented in [docs/league-data-source.md](../docs/league-data-source.md).

@@ -134,6 +134,7 @@ npm run build
 
 ## Documentation
 
+- [Project history and current status](docs/PROJECT_HISTORY_AND_STATUS.md)
 - [Frontend README](frontend/README.md)
 - [API README](api/README.md)
 - [League of Legends data source](docs/league-data-source.md)

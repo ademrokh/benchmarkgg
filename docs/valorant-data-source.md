@@ -4,9 +4,9 @@ Last updated: 2026-12-17
 
 ## Current implementation
 
-Valorant ingestion currently uses the HenrikDev public API adapter through
-`HenrikValorantProvider` (`api/app/games/valorant/henrik_provider.py`). The active provider is selected
-by `VALORANT_PROVIDER`, which defaults to `henrik`.
+Valorant ingestion is restricted to the HenrikDev public API adapter through
+`HenrikValorantProvider` (`api/app/games/valorant/henrik_provider.py`). `VALORANT_PROVIDER` must be
+`henrik`; any other value is rejected at API startup.
 
 | Need | Source | Routing | Current status |
 |---|---|---|---|
@@ -20,10 +20,10 @@ match, participant, metric, rating, and provider-cache tables.
 ## Key and access requirements
 
 Set `HENRIK_API_KEY` on the API server. The key is sent only in the `Authorization` header and is
-never exposed to the frontend. The API accepts `VALORANT_PROVIDER=henrik`, `opgg`, or `riot`.
+never exposed to the frontend. The API accepts only `VALORANT_PROVIDER=henrik`.
 
-The sync route accepts public-profile data without the Riot RSO gate when `VALORANT_PROVIDER=henrik`.
-The `verified` field remains available for future Riot ownership verification.
+The sync route accepts public-profile data without a Riot RSO gate. The `verified` field remains
+available for future ownership verification, but it is not used by the HenrikDev provider.
 
 ## API behavior and safeguards
 
@@ -32,12 +32,11 @@ The `verified` field remains available for future Riot ownership verification.
 - API responses and saved normalized match records identify `henrik` as the source.
 - Keep action IDs and API credentials server-side; never add them to frontend environment variables.
 
-## Future Riot source
+## Riot Valorant exclusion
 
-The Riot adapter remains available for explicit opt-in with `VALORANT_PROVIDER=riot`. It requires
-Riot-approved Production VAL-MATCH-V1 access and RSO player opt-in. The current Riot route also
-requires `game_accounts.verified=true`, which is intentionally not established by Riot ID entry.
-RSO credentials and callback/token handling are still not implemented.
+The Riot Valorant adapter is not selectable by the application. Riot API credentials are used by
+the League of Legends provider only. Riot Valorant Production API access and RSO are not part of
+the current Valorant data path.
 
 ## Official references
 
@@ -49,5 +48,5 @@ RSO credentials and callback/token handling are still not implemented.
 ## Historical notes
 
 The initial MVP used op.gg public profile pages and saved fixtures. Riot was activated for a later
-migration, but the active source is now HenrikDev. The legacy op.gg adapter and Riot adapter remain
-available through `VALORANT_PROVIDER=opgg` and `VALORANT_PROVIDER=riot`.
+migration, but the application now uses HenrikDev exclusively. The old provider modules remain in
+the repository for historical tests and reference, but they are not selectable by the API.
