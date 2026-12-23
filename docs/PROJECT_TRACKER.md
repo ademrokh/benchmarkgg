@@ -36,3 +36,10 @@ Last updated: 2026-12-19
 - Commit state: pending
 - Existing `.gitignore` and `.github/` are local or implementation changes and must be staged intentionally.
 - Live deployment credentials and Docker runtime are not available in the current environment.
+
+## T2 Per-user sync rate limit Change Record
+
+- Added a user-ID-aware SlowAPI key function; legacy cookies are signature-verified and Neon bearer tokens are verified against JWKS before selecting a bucket.
+- Valorant and League sync endpoints now enforce 5 requests per minute per authenticated user.
+- Added `api/tests/test_sync_rate_limit.py` covering the sixth request, independent user limits, and rejection of forged Neon JWT subjects as rate-limit identities.
+- Verification: targeted tests passed (2); full API suite passed 48 tests; Ruff passed. Frontend checks were not rerun for this backend-only follow-up.

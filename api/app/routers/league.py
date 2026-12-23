@@ -1,6 +1,6 @@
 from collections.abc import AsyncIterator
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -28,6 +28,7 @@ from app.providers.base import (
 )
 from app.routers.accounts import get_owned_account
 from app.schemas import LeagueSyncRequest
+from app.services.rate_limit import limiter
 
 router = APIRouter(prefix="/league", tags=["league"])
 
@@ -95,8 +96,10 @@ def rating_config() -> dict:
     response_model=LeagueSyncResponse,
     status_code=status.HTTP_200_OK,
 )
+@limiter.limit("5/minute")
 async def sync_account(
     payload: LeagueSyncRequest,
+    request: Request,
     account: GameAccount = Depends(_league_account),
     db: Session = Depends(get_db),
     provider: GameProvider = Depends(get_league_provider),
