@@ -30,6 +30,7 @@ MIN_MATCHUP_GAMES = 5
 MAX_CHAMPION_RANKING = 5
 
 QUEUE_LABELS = {
+    "ranked": "All ranked queues",
     "ranked_solo": "Ranked Solo/Duo",
     "ranked_flex": "Ranked Flex",
     "normal": "Normal",
@@ -40,6 +41,8 @@ QUEUE_LABELS = {
     "aram_mayhem": "ARAM Mayhem",
     "one_for_all": "One For All",
     "nexus_blitz": "Nexus Blitz",
+    "tourney": "Tournament",
+    "tutorial": "Tutorial",
     "other": "Other",
 }
 

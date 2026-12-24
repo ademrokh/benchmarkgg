@@ -7,13 +7,16 @@ The Benchmark.gg API is a standalone FastAPI service for application APIs, healt
 From this directory in PowerShell:
 
 ```powershell
-py -m venv .venv
+py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 alembic upgrade head
-uvicorn app.main:app --reload --env-file .env
 ```
+
+Use Python 3.11 for the complete API feature set, including the PaddleOCR
+dependencies used by the Valorant screenshot importer. Check the selected
+interpreter with `python --version` after activating the virtual environment.
 
 The API listens at [http://localhost:8000](http://localhost:8000). Interactive Swagger documentation is available at [http://localhost:8000/docs](http://localhost:8000/docs), and ReDoc is at [http://localhost:8000/redoc](http://localhost:8000/redoc).
 
@@ -33,6 +36,8 @@ Configure the service through `api/.env`:
 | `AUTH_PROVIDER` | `legacy` | `legacy` accepts FastAPI cookies; `neon` accepts Neon bearer JWTs |
 | `NEON_AUTH_BASE_URL` | unset | Managed Neon Auth URL; required when `AUTH_PROVIDER=neon` |
 | `NEON_AUTH_JWKS_URL` | `<NEON_AUTH_BASE_URL>/.well-known/jwks.json` | Optional explicit JWKS endpoint override |
+| `HENRIK_API_KEY` | unset | Server-side API key for live Valorant profile and match data |
+| `RIOT_API_KEY` | unset | Server-side API key for League of Legends data |
 
 Set `JWT_SECRET_KEY` to a unique random value of at least 32 characters for legacy authentication. Production
 requires `ENVIRONMENT=production`, `COOKIE_SECURE=true`, and `COOKIE_SAMESITE=none`.
@@ -89,24 +94,37 @@ alembic revision --autogenerate -m "describe the change"
 | `POST` | `/valorant/accounts/{accountId}/sync` | Sync recent Valorant matches |
 | `GET` | `/valorant/accounts/{accountId}/stats` | Get Valorant stats, agent/map aggregates, and rating candidates |
 | `GET` | `/valorant/accounts/{accountId}/rating` | Get the explainable Valorant rating |
+| `GET` | `/valorant/accounts/{accountId}/weaknesses` | Get three deterministic, rating-based Valorant focus areas or an insufficient-data result (`queue`) |
 | `GET` | `/league/rating-config` | Return the transparent League of Legends rating configuration |
 | `POST` | `/league/accounts/{accountId}/sync` | Sync recent League of Legends matches from Riot Match-V5 |
 | `GET` | `/league/accounts/{accountId}/stats` | Get League summary, champions, roles, lane matchups, insights, and matches (`queue`, `role`, `champion` filters) |
 | `GET` | `/league/accounts/{accountId}/rating` | Get the explainable League rating for a queue scope |
+| `GET` | `/league/accounts/{accountId}/weaknesses` | Get three deterministic, rating-based League focus areas or an insufficient-data result (`queue`) |
 
 Registration and login are limited to five requests per minute per client IP.
 
 VALORANT is restricted to the HenrikDev adapter (`VALORANT_PROVIDER=henrik`). Set server-side
-`HENRIK_API_KEY` in `api/.env`. The API rejects `VALORANT_PROVIDER=opgg`, `riot`, or any other
-value at startup.
+`HENRIK_API_KEY` in `api/.env`. The API rejects any `VALORANT_PROVIDER` value other than `henrik`.
 League uses Riot's API; set server-side `RIOT_API_KEY` in `api/.env`. Never expose provider credentials
 through `NEXT_PUBLIC_*` variables or return them in API responses. League analytics and endpoint
 details are documented in [docs/league-data-source.md](../docs/league-data-source.md).
+
+After configuring `api/.env`, start the API from this directory:
+
+```powershell
+uvicorn app.main:app --reload --env-file .env
+```
 
 ## Authentication behavior
 
 > The Next.js frontend uses Neon Managed Better Auth. Set `AUTH_PROVIDER=neon` on FastAPI to verify Neon EdDSA bearer JWTs through the Neon JWKS endpoint. `AUTH_PROVIDER=legacy` preserves the existing FastAPI HS256 cookie auth during migration.
 
+- For the full browser dashboard, configure `AUTH_PROVIDER=neon` and the same
+  `NEON_AUTH_BASE_URL` in both `api/.env` and `frontend/.env.local`. Set
+  `NEON_AUTH_COOKIE_SECRET` (at least 32 characters) in the frontend environment.
+- `AUTH_PROVIDER=legacy` is suitable for API-only development and tests; the
+  Neon-authenticated dashboard sends Neon bearer tokens and cannot use legacy
+  authentication mode.
 - In `legacy` mode, public registration creates a `casual` account and passwords are hashed with Argon2.
 - In `neon` mode, sign-up and password management remain in Neon Managed Auth.
 - Legacy access cookies expire after 15 minutes and refresh sessions rotate and expire after seven days.

@@ -163,7 +163,6 @@ export default function DashboardPage() {
             <div><dt>EMAIL STATUS</dt><dd>{user.emailVerified ? "Verified" : "Verification required"}</dd></div>
           </dl>
           {error && <p className="form-error" role="alert">{error}</p>}
-          <Link className="text-link dashboard-home-link" href="/">Explore Benchmark <span aria-hidden="true">→</span></Link>
         </div>
       </section>
 

@@ -31,18 +31,27 @@ NO_DATA_MESSAGE = "No stored Valorant matches for this account yet. Run a sync f
 
 def _source_details(matches: list[NormalizedMatch]) -> tuple[str, str]:
     providers = {match.provider.lower() for match in matches}
+    if providers == {"screenshot"}:
+        formats = {getattr(match, "source_format", None) for match in matches}
+        if formats == {"ingame"}:
+            return (
+                "screenshot",
+                "In-game scoreboard screenshots; ACS, ADR, HS%, KAST, and rating are unavailable. "
+                "Performance Score is stored separately and is not ACS.",
+            )
+        if formats == {"tracker_gg"}:
+            return "screenshot", "User-confirmed Tracker.gg scoreboard screenshots; only displayed metrics are available."
+        return "screenshot", "User-confirmed scoreboard screenshots; only screenshot-visible metrics are available."
+    if "screenshot" in providers:
+        return "multiple", "Mixed provider and user-confirmed screenshot data; some metrics may be unavailable."
     if providers == {"riot"}:
         return "riot", "Official Riot Games API data (player opt-in required)"
-    if providers == {"opgg", "op.gg"}:
-        return "op.gg", "Legacy op.gg data captured before migration to Riot API"
     if providers == {"henrik"}:
         return "henrik", "HenrikDev public Valorant API data"
     if len(providers) > 1:
         return "multiple", "Mixed historical and official provider data"
     if providers:
-        provider = next(iter(providers))
-        display_provider = "op.gg" if provider == "opgg" else provider
-        return display_provider, f"Data provided by {display_provider}"
+        return "legacy", "Data imported from an unavailable historical provider"
     return "unknown", "Data source unavailable"
 
 
@@ -208,7 +217,7 @@ async def sync_valorant_account(
     account: GameAccount,
     provider: GameProvider,
     *,
-    queue: str = "competitive",
+    queue: str = "all",
     limit: int = 20,
 ) -> ValorantSyncResponse:
     profile = await provider.fetch_profile(
@@ -219,11 +228,10 @@ async def sync_valorant_account(
         platform=account.platform,
     )
     character_roles = profile.metadata.get("character_roles") or {}
-    effective_queue = queue
     matches = await provider.fetch_matches(
         account.game_name,
         account.tag_line,
-        queue=effective_queue,
+        queue=queue,
         limit=max(1, min(limit, 100)),
         character_names=profile.character_names,
         map_names=profile.map_names,
@@ -232,22 +240,6 @@ async def sync_valorant_account(
         region=account.region,
         platform=account.platform,
     )
-    if not matches and effective_queue.lower() == "competitive":
-        # Unranked accounts (e.g. only unrated/swiftplay games) return no
-        # competitive history; fall back to all queues so sync is not empty.
-        effective_queue = "all"
-        matches = await provider.fetch_matches(
-            account.game_name,
-            account.tag_line,
-            queue=effective_queue,
-            limit=max(1, min(limit, 100)),
-            character_names=profile.character_names,
-            map_names=profile.map_names,
-            character_roles=character_roles,
-            db=db,
-            region=account.region,
-            platform=account.platform,
-        )
 
     new_match_count = 0
     existing_match_count = 0
@@ -259,8 +251,9 @@ async def sync_valorant_account(
             existing_match_count += 1
     db.commit()
 
-    rating_queue = None if effective_queue.lower() == "all" else effective_queue.lower()
+    rating_queue = None if queue.lower() == "all" else queue.lower()
     stored_matches = filter_matches(load_account_matches(db, account.id), queue=rating_queue)
+    stored_matches = [match for match in stored_matches if match.provider.lower() != "screenshot"]
     rating_overall = None
     if stored_matches:
         summary = compute_summary(stored_matches)
@@ -273,7 +266,7 @@ async def sync_valorant_account(
         source=provider.provider_name,
         profile_game_name=profile.game_name,
         profile_tag_line=profile.tag_line,
-        queue=effective_queue,
+        queue=queue,
         matches_fetched=len(matches),
         matches_stored=new_match_count,
         matches_existing=existing_match_count,
@@ -290,8 +283,12 @@ def get_valorant_stats(
     agent: str | None = None,
     map_name: str | None = None,
 ) -> ValorantStatsResponse:
+    account_matches = load_account_matches(db, account.id)
+    available_queues = sorted(
+        {match.queue.strip().lower() for match in account_matches if match.queue.strip()}
+    )
     matches = filter_matches(
-        load_account_matches(db, account.id),
+        account_matches,
         queue=queue,
         agent=agent,
         map_name=map_name,
@@ -310,6 +307,7 @@ def get_valorant_stats(
             "agent": agent,
             "map": map_name,
         },
+        available_queues=available_queues,
         summary=summary,
         by_agent=aggregate_by_agent(matches),
         by_map=aggregate_by_map(matches),
@@ -325,8 +323,12 @@ def get_valorant_rating(
     queue: str | None = "competitive",
 ) -> ValorantRatingResponse:
     matches = filter_matches(load_account_matches(db, account.id), queue=queue)
+    matches = [match for match in matches if match.provider.lower() != "screenshot"]
     if not matches:
-        raise NoMatchDataError(NO_DATA_MESSAGE)
+        raise NoMatchDataError(
+            "No provider-backed Valorant metrics are available to calculate a rating. "
+            "Screenshot-imported matches are excluded because screenshots do not contain every rating metric."
+        )
     summary = compute_summary(matches)
     result = compute_rating(rating_metrics_from_summary(summary), VALORANT_RATING_CONFIG)
     _source, data_source_label = _source_details(matches)

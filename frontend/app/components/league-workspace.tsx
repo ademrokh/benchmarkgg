@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../../lib/api";
+import RatingWeaknessesPanel, { type WeaknessResponse } from "./rating-weaknesses";
 
 type GameAccount = {
   id: string;
@@ -264,6 +265,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 const QUEUE_LABELS: Record<string, string> = {
   all: "All queues",
+  ranked: "All ranked queues",
   ranked_solo: "Ranked Solo/Duo",
   ranked_flex: "Ranked Flex",
   normal: "Normal",
@@ -271,15 +273,26 @@ const QUEUE_LABELS: Record<string, string> = {
   clash: "Clash",
   arena: "Arena",
   urf: "URF",
+  tourney: "Tournament",
+  tutorial: "Tutorial",
   other: "Other",
 };
 
 const SYNC_QUEUES: Array<{ value: string; label: string }> = [
   { value: "all", label: "All queues" },
+  { value: "ranked", label: "All ranked queues" },
   { value: "ranked_solo", label: "Ranked Solo/Duo" },
   { value: "ranked_flex", label: "Ranked Flex" },
   { value: "normal", label: "Normal" },
   { value: "aram", label: "ARAM" },
+  { value: "clash", label: "Clash" },
+  { value: "arena", label: "Arena" },
+  { value: "urf", label: "URF" },
+  { value: "aram_mayhem", label: "ARAM Mayhem" },
+  { value: "one_for_all", label: "One For All" },
+  { value: "nexus_blitz", label: "Nexus Blitz" },
+  { value: "tourney", label: "Tournament queues" },
+  { value: "tutorial", label: "Tutorial queues" },
 ];
 
 const FILTER_QUEUES: Array<{ value: string; label: string }> = [
@@ -288,8 +301,13 @@ const FILTER_QUEUES: Array<{ value: string; label: string }> = [
   { value: "ranked_flex", label: "Ranked Flex" },
   { value: "normal", label: "Normal" },
   { value: "aram", label: "ARAM" },
+  { value: "aram_mayhem", label: "ARAM Mayhem" },
+  { value: "urf", label: "URF" },
+  { value: "one_for_all", label: "One For All" },
+  { value: "nexus_blitz", label: "Nexus Blitz" },
   { value: "arena", label: "Arena" },
   { value: "clash", label: "Clash" },
+  { value: "other", label: "Other" },
 ];
 
 const LEAGUE_REGIONS: Array<{ value: string; label: string }> = [
@@ -476,6 +494,8 @@ function LeagueReport({ accountId, refreshKey }: { accountId: string; refreshKey
   const [champion, setChampion] = useState("");
   const [stats, setStats] = useState<LeagueStats | null>(null);
   const [rating, setRating] = useState<LeagueRating | null>(null);
+  const [weaknesses, setWeaknesses] = useState<WeaknessResponse | null>(null);
+  const [weaknessError, setWeaknessError] = useState("");
   const [championOptions, setChampionOptions] = useState<ChampionAggregate[]>([]);
   const [roleOptions, setRoleOptions] = useState<RoleAggregate[]>([]);
   const [loading, setLoading] = useState(true);
@@ -489,29 +509,58 @@ function LeagueReport({ accountId, refreshKey }: { accountId: string; refreshKey
     if (champion) params.set("champion", champion);
     const ratingParams = new URLSearchParams();
     ratingParams.set("queue", queue);
+    const ratingRequest = apiFetch<LeagueRating>(
+      `/league/accounts/${accountId}/rating?${ratingParams.toString()}`,
+      { signal: controller.signal },
+    );
+    const weaknessRequest = ratingRequest.then(
+      () =>
+        apiFetch<WeaknessResponse>(
+          `/league/accounts/${accountId}/weaknesses?${ratingParams.toString()}`,
+          { signal: controller.signal },
+        ),
+      () =>
+        apiFetch<WeaknessResponse>(
+          `/league/accounts/${accountId}/weaknesses?${ratingParams.toString()}`,
+          { signal: controller.signal },
+        ),
+    );
 
-    Promise.all([
+    Promise.allSettled([
       apiFetch<LeagueStats>(`/league/accounts/${accountId}/stats?${params.toString()}`, {
         signal: controller.signal,
       }),
-      apiFetch<LeagueRating>(`/league/accounts/${accountId}/rating?${ratingParams.toString()}`, {
-        signal: controller.signal,
-      }),
+      ratingRequest,
+      weaknessRequest,
     ])
-      .then(([statsData, ratingData]) => {
-        setStats(statsData);
-        setRating(ratingData);
-        setError("");
-        if (!role && !champion) {
-          setChampionOptions(statsData.by_champion);
-          setRoleOptions(statsData.by_role);
-        }
-      })
-      .catch((err: unknown) => {
+      .then(([statsResult, ratingResult, weaknessResult]) => {
         if (controller.signal.aborted) return;
-        setStats(null);
-        setRating(null);
-        setError(err instanceof Error ? err.message : "Could not load League of Legends analysis.");
+        if (statsResult.status === "fulfilled" && ratingResult.status === "fulfilled") {
+          const statsData = statsResult.value;
+          setStats(statsData);
+          setRating(ratingResult.value);
+          setError("");
+          if (!role && !champion) {
+            setChampionOptions(statsData.by_champion);
+            setRoleOptions(statsData.by_role);
+          }
+        } else {
+          const reason =
+            statsResult.status === "rejected"
+              ? statsResult.reason
+              : ratingResult.status === "rejected"
+                ? ratingResult.reason
+                : null;
+          setStats(null);
+          setRating(null);
+          setError(reason instanceof Error ? reason.message : "Could not load League of Legends analysis.");
+        }
+        setWeaknesses(weaknessResult.status === "fulfilled" ? weaknessResult.value : null);
+        setWeaknessError(
+          weaknessResult.status === "rejected" && weaknessResult.reason instanceof Error
+            ? weaknessResult.reason.message
+            : "",
+        );
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -606,15 +655,18 @@ function LeagueReport({ accountId, refreshKey }: { accountId: string; refreshKey
       </div>
 
       {error && (
-        <section className="panel report-error">
-          <p className="panel-kicker">ANALYSIS UNAVAILABLE</p>
-          <p className="form-error" role="alert">{error}</p>
-          {hasActiveFilters && (
-            <button className="button button-purple small-button" type="button" onClick={clearFilters}>
-              Clear filters
-            </button>
-          )}
-        </section>
+        <>
+          <section className="panel report-error">
+            <p className="panel-kicker">ANALYSIS UNAVAILABLE</p>
+            <p className="form-error" role="alert">{error}</p>
+            {hasActiveFilters && (
+              <button className="button button-purple small-button" type="button" onClick={clearFilters}>
+                Clear filters
+              </button>
+            )}
+          </section>
+          <RatingWeaknessesPanel data={weaknesses} error={weaknessError} />
+        </>
       )}
 
       {loading && <p className="workspace-status">Loading League of Legends analysis…</p>}
@@ -702,6 +754,8 @@ function LeagueReport({ accountId, refreshKey }: { accountId: string; refreshKey
               </p>
             </section>
           </div>
+
+          <RatingWeaknessesPanel data={weaknesses} error={weaknessError} />
 
           <section className="panel" aria-labelledby="league-categories-heading">
             <div className="panel-heading">

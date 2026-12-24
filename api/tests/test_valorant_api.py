@@ -1,17 +1,24 @@
 import asyncio
 from collections.abc import Generator
+from datetime import UTC, datetime
 
+from app.core.database import Base, get_db
+from app.games.valorant.henrik_provider import HenrikValorantProvider
+from app.main import app
+from app.models import Rating
+from app.providers.base import (
+    NormalizedMatch,
+    PlayerProfile,
+    ProviderAuthorizationError,
+)
+from app.routers.valorant import get_valorant_provider
+from app.services.rate_limit import limiter
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.core.database import Base, get_db
-from app.games.valorant.provider import OpGgValorantProvider
-from app.providers.base import ProviderAuthorizationError
-from app.main import app
-from app.routers.valorant import get_valorant_provider
-from tests.test_valorant_provider import FakeProviderHttp
+from tests.test_henrik_valorant_provider import FakeProviderHttp
 
 test_engine = create_engine(
     "sqlite://",
@@ -30,7 +37,7 @@ def override_get_db() -> Generator[Session, None, None]:
 
 
 async def override_provider():
-    provider = OpGgValorantProvider(http=FakeProviderHttp())
+    provider = HenrikValorantProvider(http=FakeProviderHttp(), api_key="HENRIK-test")
     try:
         yield provider
     finally:
@@ -51,6 +58,94 @@ async def override_forbidden_provider():
     yield ForbiddenValorantProvider()
 
 
+class QueueRecordingValorantProvider:
+    provider_name = "henrik"
+
+    def __init__(self) -> None:
+        self.queues: list[str] = []
+
+    async def fetch_profile(self, game_name, tag_line, *, region="eu", platform="pc", **kwargs):
+        return PlayerProfile(
+            game="valorant",
+            provider=self.provider_name,
+            game_name=game_name,
+            tag_line=tag_line,
+            region=region,
+            platform=platform,
+            external_id="player-puuid",
+        )
+
+    async def fetch_matches(self, game_name, tag_line, *, queue="all", **kwargs):
+        self.queues.append(queue)
+        return []
+
+    async def aclose(self):
+        return None
+
+
+class MultiQueueValorantProvider:
+    provider_name = "henrik"
+
+    def __init__(self) -> None:
+        self.matches = [
+            NormalizedMatch(
+                game="valorant",
+                provider=self.provider_name,
+                external_id=f"{queue}-match",
+                player_ref="player-puuid",
+                queue=queue,
+                played_at=datetime(2026, 1, 1, tzinfo=UTC),
+                character="Jett",
+                result="win",
+                kills=20,
+                deaths=10,
+                assists=5,
+                rounds=20,
+                won_rounds=13,
+                acs=210,
+                score=4200,
+                damage=3000,
+                headshots=12,
+                bodyshots=15,
+                legshots=3,
+                kast_rounds=16,
+            )
+            for queue in ("competitive", "unrated")
+        ]
+
+    async def fetch_profile(self, game_name, tag_line, *, region="eu", platform="pc", **kwargs):
+        return PlayerProfile(
+            game="valorant",
+            provider=self.provider_name,
+            game_name=game_name,
+            tag_line=tag_line,
+            region=region,
+            platform=platform,
+            external_id="player-puuid",
+        )
+
+    async def fetch_matches(self, game_name, tag_line, *, queue="all", limit=20, **kwargs):
+        matches = self.matches
+        if queue.lower() != "all":
+            matches = [match for match in matches if match.queue.casefold() == queue.casefold()]
+        return matches[:limit]
+
+    async def aclose(self):
+        return None
+
+
+queue_recording_provider = QueueRecordingValorantProvider()
+multi_queue_provider = MultiQueueValorantProvider()
+
+
+async def override_queue_recording_provider():
+    yield queue_recording_provider
+
+
+async def override_multi_queue_provider():
+    yield multi_queue_provider
+
+
 def register(client: TestClient, email: str) -> None:
     response = client.post(
         "/auth/register",
@@ -69,6 +164,155 @@ def test_default_valorant_provider_is_henrik() -> None:
             await generator.aclose()
 
     asyncio.run(scenario())
+
+
+def test_valorant_sync_defaults_to_all_game_modes() -> None:
+    Base.metadata.create_all(bind=test_engine)
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_valorant_provider] = override_queue_recording_provider
+    limiter.reset()
+    queue_recording_provider.queues.clear()
+    try:
+        with TestClient(app) as client:
+            register(client, "valorant-all-modes@example.com")
+            created = client.post(
+                "/accounts",
+                json={"game": "valorant", "riot_id": "TestPlayer#TEST", "region": "eu"},
+            )
+            assert created.status_code == 201, created.text
+            account_id = created.json()["id"]
+            sync = client.post(f"/valorant/accounts/{account_id}/sync", json={"limit": 1})
+            assert sync.status_code == 200, sync.text
+            assert sync.json()["queue"] == "all"
+            assert queue_recording_provider.queues == ["all"]
+            queue_recording_provider.queues.clear()
+            competitive_sync = client.post(
+                f"/valorant/accounts/{account_id}/sync",
+                json={"queue": "competitive", "limit": 1},
+            )
+            assert competitive_sync.status_code == 200, competitive_sync.text
+            assert competitive_sync.json()["queue"] == "competitive"
+            assert competitive_sync.json()["matches_fetched"] == 0
+            assert queue_recording_provider.queues == ["competitive"]
+            weaknesses = client.get(f"/valorant/accounts/{account_id}/weaknesses")
+            assert weaknesses.status_code == 200, weaknesses.text
+            assert weaknesses.json()["status"] == "insufficient_data"
+            assert weaknesses.json()["focus_areas"] == []
+            assert weaknesses.json()["message"]
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_valorant_provider, None)
+        Base.metadata.drop_all(bind=test_engine)
+
+
+def test_valorant_stats_filter_each_stored_queue_independently() -> None:
+    Base.metadata.create_all(bind=test_engine)
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_valorant_provider] = override_multi_queue_provider
+    limiter.reset()
+    try:
+        with TestClient(app) as client:
+            register(client, "valorant-queue-filters@example.com")
+            created = client.post(
+                "/accounts",
+                json={"game": "valorant", "riot_id": "QueuePlayer#TEST", "region": "eu"},
+            )
+            assert created.status_code == 201, created.text
+            account_id = created.json()["id"]
+            sync = client.post(
+                f"/valorant/accounts/{account_id}/sync",
+                json={"queue": "all", "limit": 20},
+            )
+            assert sync.status_code == 200, sync.text
+            assert sync.json()["matches_fetched"] == 2
+
+            competitive = client.get(
+                f"/valorant/accounts/{account_id}/stats",
+                params={"queue": "competitive"},
+            )
+            unrated = client.get(
+                f"/valorant/accounts/{account_id}/stats",
+                params={"queue": "unrated"},
+            )
+            all_queues = client.get(
+                f"/valorant/accounts/{account_id}/stats",
+                params={"queue": "all"},
+            )
+            for response, queue in ((competitive, "competitive"), (unrated, "unrated")):
+                assert response.status_code == 200, response.text
+                assert response.json()["summary"]["games"] == 1
+                assert {match["queue"] for match in response.json()["matches"]} == {queue}
+                assert response.json()["available_queues"] == ["competitive", "unrated"]
+            assert all_queues.status_code == 200, all_queues.text
+            assert all_queues.json()["summary"]["games"] == 2
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_valorant_provider, None)
+        Base.metadata.drop_all(bind=test_engine)
+
+
+def test_valorant_weaknesses_use_persisted_rating() -> None:
+    Base.metadata.create_all(bind=test_engine)
+    app.dependency_overrides[get_db] = override_get_db
+    limiter.reset()
+    categories = {
+        key: {
+            "label": key.title(),
+            "score": score,
+            "weight": 0.5,
+            "estimated": True,
+            "metrics": [
+                {
+                    "key": f"{key}_metric",
+                    "label": f"{key.title()} metric",
+                    "value": score / 10,
+                    "unit": "%",
+                    "percentile": score,
+                    "weight": 1.0,
+                }
+            ],
+        }
+        for key, score in (("combat", 75.0), ("consistency", 35.0), ("utility", 52.0), ("impact", 20.0))
+    }
+    try:
+        with TestClient(app) as client:
+            register(client, "valorant-weakness@example.com")
+            created = client.post(
+                "/accounts",
+                json={"game": "valorant", "riot_id": "TestPlayer#TEST", "region": "eu"},
+            )
+            assert created.status_code == 201, created.text
+            account_id = created.json()["id"]
+            with TestSession() as db:
+                db.add(
+                    Rating(
+                        game_account_id=account_id,
+                        game="valorant",
+                        scope="valorant:all",
+                        overall=46.0,
+                        categories_json=categories,
+                        explanation_json={},
+                    )
+                )
+                db.commit()
+
+            response = client.get(
+                f"/valorant/accounts/{account_id}/weaknesses",
+                params={"queue": "all"},
+            )
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert body["status"] == "ready"
+            assert [area["key"] for area in body["focus_areas"]] == [
+                "impact",
+                "consistency",
+                "utility",
+            ]
+            assert body["focus_areas"][0]["metrics"][0]["value"] == categories["impact"]["metrics"][0]["value"]
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        Base.metadata.drop_all(bind=test_engine)
+        limiter.reset()
 
 
 def test_riot_account_linking_and_ownership_isolation() -> None:
@@ -119,11 +363,15 @@ def test_riot_account_linking_and_ownership_isolation() -> None:
 
             unsynced = client.get(f"/valorant/accounts/{account_id}/stats")
             assert unsynced.status_code == 404
+            unsynced_weaknesses = client.get(f"/valorant/accounts/{account_id}/weaknesses")
+            assert unsynced_weaknesses.status_code == 200
+            assert unsynced_weaknesses.json()["status"] == "insufficient_data"
 
             client.post("/auth/logout")
             register(client, "other@example.com")
             assert client.get("/accounts").json() == []
             assert client.get(f"/valorant/accounts/{account_id}/stats").status_code == 404
+            assert client.get(f"/valorant/accounts/{account_id}/weaknesses").status_code == 404
             assert (
                 client.post(
                     f"/valorant/accounts/{account_id}/sync",
@@ -190,9 +438,9 @@ def test_valorant_sync_stats_and_rating_endpoints() -> None:
             )
             assert sync.status_code == 200, sync.text
             sync_body = sync.json()
-            assert sync_body["matches_fetched"] == 20
-            assert sync_body["matches_stored"] == 20
-            assert sync_body["profile_game_name"] == "foeluvhartyuann"
+            assert sync_body["matches_fetched"] == 1
+            assert sync_body["matches_stored"] == 1
+            assert sync_body["profile_game_name"] == "TestPlayer"
             assert sync_body["rating_overall"] is not None
 
             resync = client.post(
@@ -200,18 +448,18 @@ def test_valorant_sync_stats_and_rating_endpoints() -> None:
                 json={"queue": "competitive", "limit": 20},
             )
             assert resync.status_code == 200
-            assert resync.json()["matches_existing"] == 20
+            assert resync.json()["matches_existing"] == 1
 
             stats = client.get(f"/valorant/accounts/{account_id}/stats")
             assert stats.status_code == 200, stats.text
             stats_body = stats.json()
-            assert stats_body["source"] == "op.gg"
-            assert "op.gg" in stats_body["data_source_label"]
-            assert stats_body["summary"]["games"] == 20
-            assert len(stats_body["matches"]) == 20
+            assert stats_body["source"] == "henrik"
+            assert "HenrikDev" in stats_body["data_source_label"]
+            assert stats_body["summary"]["games"] == 1
+            assert len(stats_body["matches"]) == 1
             assert stats_body["by_agent"] and stats_body["by_map"] and stats_body["by_role"]
             assert stats_body["summary"]["win_rate"] == round(
-                stats_body["summary"]["wins"] / 20 * 100, 2
+                stats_body["summary"]["wins"] / stats_body["summary"]["games"] * 100, 2
             )
 
             all_queues = client.get(
@@ -219,7 +467,7 @@ def test_valorant_sync_stats_and_rating_endpoints() -> None:
                 params={"queue": "all"},
             )
             assert all_queues.status_code == 200
-            assert all_queues.json()["summary"]["games"] == 20
+            assert all_queues.json()["summary"]["games"] == 1
             all_rating = client.get(
                 f"/valorant/accounts/{account_id}/rating",
                 params={"queue": "all"},
@@ -257,7 +505,7 @@ def test_valorant_sync_stats_and_rating_endpoints() -> None:
             assert "Overall" in rating_body["explanation"]
             assert rating_body["categories"]["mechanics"]["explanation"].startswith("Mechanics =")
             assert rating_body["benchmark_note"]
-            assert "op.gg" in rating_body["data_source_label"]
+            assert "HenrikDev" in rating_body["data_source_label"]
 
             config = client.get("/valorant/rating-config")
             assert config.status_code == 200

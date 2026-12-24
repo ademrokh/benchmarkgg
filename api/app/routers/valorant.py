@@ -1,15 +1,41 @@
 from collections.abc import AsyncIterator
+from typing import Literal
+from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.core.database import get_db
 from app.games.valorant.config import VALORANT_RATING_CONFIG
 from app.games.valorant.henrik_provider import HenrikValorantProvider
 from app.games.valorant.schemas import (
+    ScoreboardConfirmation,
+    ScoreboardConfirmationResponse,
+    ScoreboardExtractionResponse,
+    ScoreboardValidationResponse,
     ValorantRatingResponse,
     ValorantStatsResponse,
     ValorantSyncResponse,
+)
+from app.games.valorant.scoreboard import (
+    InvalidScoreboardImage,
+    PaddleOCRUnavailable,
+    extract_scoreboard,
+    get_paddle_ocr_reader,
+    prepare_screenshot,
+    scoreboard_validation_errors,
 )
 from app.games.valorant.service import (
     NoMatchDataError,
@@ -17,7 +43,7 @@ from app.games.valorant.service import (
     get_valorant_stats,
     sync_valorant_account,
 )
-from app.models import GameAccount
+from app.models import GameAccount, Match, MatchParticipant
 from app.providers.base import (
     GAME_VALORANT,
     GameProvider,
@@ -29,6 +55,11 @@ from app.providers.base import (
 from app.routers.accounts import get_owned_account
 from app.schemas import ValorantSyncRequest
 from app.services.rate_limit import limiter
+from app.services.weakness import (
+    WeaknessResponse,
+    build_weakness_response,
+    get_persisted_rating_categories,
+)
 
 router = APIRouter(prefix="/valorant", tags=["valorant"])
 
@@ -121,6 +152,170 @@ async def sync_account(
         raise _translate_provider_error(exc) from exc
 
 
+@router.post(
+    "/accounts/{account_id}/scoreboard/extract",
+    response_model=ScoreboardExtractionResponse,
+)
+@limiter.limit("5/minute")
+async def extract_scoreboard_from_screenshot(
+    request: Request,
+    screenshot: UploadFile = File(...),
+    source_format: Literal["ingame", "tracker_gg"] = Form(...),
+    account: GameAccount = Depends(_valorant_account),
+) -> ScoreboardExtractionResponse:
+    image_bytes = await screenshot.read(5 * 1024 * 1024 + 1)
+    try:
+        return await run_in_threadpool(
+            _extract_uploaded_scoreboard,
+            image_bytes,
+            source_format,
+            account.game_name,
+        )
+    except InvalidScoreboardImage as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except PaddleOCRUnavailable as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    finally:
+        await screenshot.close()
+
+
+def _extract_uploaded_scoreboard(
+    image_bytes: bytes,
+    source_format: Literal["ingame", "tracker_gg"],
+    account_name: str,
+) -> ScoreboardExtractionResponse:
+    image = prepare_screenshot(image_bytes)
+    return extract_scoreboard(
+        image,
+        source_format,
+        get_paddle_ocr_reader(),
+        account_name,
+    )
+
+
+@router.post(
+    "/accounts/{account_id}/scoreboard/validate",
+    response_model=ScoreboardValidationResponse,
+)
+def validate_scoreboard(
+    payload: ScoreboardConfirmation,
+    account: GameAccount = Depends(_valorant_account),
+) -> ScoreboardValidationResponse:
+    del account
+    return ScoreboardValidationResponse(validation_errors=scoreboard_validation_errors(payload))
+
+
+@router.post(
+    "/accounts/{account_id}/scoreboard/confirm",
+    response_model=ScoreboardConfirmationResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def confirm_scoreboard(
+    payload: ScoreboardConfirmation,
+    account: GameAccount = Depends(_valorant_account),
+    db: Session = Depends(get_db),
+) -> ScoreboardConfirmationResponse:
+    errors = scoreboard_validation_errors(payload)
+    if errors:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=errors)
+
+    tracked_index = payload.tracked_player_index
+    team_a_rounds = payload.team_a_rounds
+    team_b_rounds = payload.team_b_rounds
+    if (
+        tracked_index is None
+        or tracked_index >= len(payload.players)
+        or team_a_rounds is None
+        or team_b_rounds is None
+        or payload.played_at is None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Scoreboard confirmation is missing required validated fields.",
+        )
+    tracked = payload.players[tracked_index]
+    played_at = payload.played_at
+    match = Match(
+        game="valorant",
+        provider_id=f"screenshot:{account.id}:{uuid4()}",
+        queue=payload.queue.strip().lower(),
+        map_name=payload.map_name.strip(),
+        played_at=played_at,
+        source="screenshot",
+        raw_json={
+            "source_format": payload.source_format,
+            "team_a_rounds": team_a_rounds,
+            "team_b_rounds": team_b_rounds,
+            "players": [player.model_dump(mode="json") for player in payload.players],
+        },
+    )
+    tracked_result = (
+        "win"
+        if team_a_rounds > team_b_rounds
+        else "loss"
+        if team_a_rounds < team_b_rounds
+        else "draw"
+    )
+    try:
+        db.add(match)
+        db.flush()
+        for index, player in enumerate(payload.players):
+            result = (
+                tracked_result
+                if player.team == "team_a"
+                else "loss"
+                if tracked_result == "win"
+                else "win"
+                if tracked_result == "loss"
+                else "draw"
+            )
+            stats = player.model_dump(mode="json", exclude_none=True)
+            stats["rounds"] = team_a_rounds + team_b_rounds
+            stats["won_rounds"] = (
+                team_a_rounds if player.team == "team_a" else team_b_rounds
+            )
+            stats["source_format"] = payload.source_format
+            stats["available_metrics"] = [
+                metric
+                for metric, value in (
+                    ("kills", player.kills),
+                    ("deaths", player.deaths),
+                    ("assists", player.assists),
+                    ("rounds", stats["rounds"]),
+                    ("acs", player.acs),
+                    ("adr", player.adr),
+                    ("headshot_pct", player.headshot_pct),
+                    ("kast_pct", player.kast_pct),
+                    ("first_kills", player.first_kills),
+                    ("first_deaths", player.first_deaths),
+                )
+                if value is not None
+            ]
+            participant = MatchParticipant(
+                match_id=match.id,
+                game_account_id=account.id if index == tracked_index else None,
+                player_ref=player.player_name.strip(),
+                character=player.agent or "Unknown",
+                team=player.team,
+                result=result,
+                is_tracked=index == tracked_index,
+                stats_json=stats,
+            )
+            db.add(participant)
+        db.commit()
+        db.refresh(match)
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+
+    return ScoreboardConfirmationResponse(
+        match_id=match.id,
+        source="screenshot",
+        player_name=tracked.player_name,
+        saved_at=match.played_at,
+    )
+
+
 @router.get("/accounts/{account_id}/stats", response_model=ValorantStatsResponse)
 def account_stats(
     queue: str | None = Query(default="competitive", max_length=40),
@@ -155,3 +350,31 @@ def account_rating(
         )
     except NoMatchDataError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.get("/accounts/{account_id}/weaknesses", response_model=WeaknessResponse)
+def account_weaknesses(
+    queue: str | None = Query(default="competitive", max_length=40),
+    account: GameAccount = Depends(_valorant_account),
+    db: Session = Depends(get_db),
+) -> WeaknessResponse:
+    normalized_queue = _normalize_queue_filter(queue)
+    scope = f"valorant:{(normalized_queue or 'all').lower()}"
+    categories = get_persisted_rating_categories(
+        db,
+        account_id=account.id,
+        game="valorant",
+        scope=scope,
+    )
+    try:
+        if categories is None:
+            rating = get_valorant_rating(db, account, queue=normalized_queue)
+            categories = rating.categories
+    except NoMatchDataError:
+        categories = None
+    return build_weakness_response(
+        account_id=account.id,
+        game="valorant",
+        scope=scope,
+        categories=categories,
+    )

@@ -3,8 +3,11 @@ from datetime import datetime, timezone
 
 import httpx
 import pytest
-
-from app.games.league.riot_provider import RiotLeagueProvider, normalize_platform_region
+from app.games.league.riot_provider import (
+    RiotLeagueProvider,
+    normalize_platform_region,
+    queue_key_from_id,
+)
 from app.games.valorant.riot_provider import RiotApiClient
 from app.providers.base import ProviderAuthorizationError, ProviderUnavailableError
 
@@ -175,6 +178,8 @@ def test_riot_league_provider_profile_and_match_normalization() -> None:
 
 
 def test_riot_league_provider_tolerates_missing_champion_metadata() -> None:
+    matchlist_params: list[dict[str, str]] = []
+
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if path.endswith("/accounts/by-riot-id/TestPlayer/EUW"):
@@ -182,6 +187,7 @@ def test_riot_league_provider_tolerates_missing_champion_metadata() -> None:
         if path.endswith(f"/summoners/by-puuid/{PUUID}"):
             return httpx.Response(200, json={"puuid": PUUID, "profileIconId": 1, "summonerLevel": 30}, request=request)
         if path.endswith(f"/matches/by-puuid/{PUUID}/ids"):
+            matchlist_params.append(dict(request.url.params))
             return httpx.Response(200, json=[MATCH_ID], request=request)
         if path.endswith(f"/matches/{MATCH_ID}"):
             return httpx.Response(200, json=_match_payload(), request=request)
@@ -197,9 +203,14 @@ def test_riot_league_provider_tolerates_missing_champion_metadata() -> None:
         assert len(matches) == 1
         assert matches[0].character == "Aatrox"
         assert matches[0].opponent_champion == "Darius"
+        assert matchlist_params == [{"start": "0", "count": "5"}]
         await client.aclose()
 
     asyncio.run(scenario())
+
+
+def test_unknown_league_queue_ids_remain_distinguishable() -> None:
+    assert queue_key_from_id(9999) == "queue_9999"
 
 
 def test_league_provider_maps_forbidden_and_rejects_unknown_region() -> None:

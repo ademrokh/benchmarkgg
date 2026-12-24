@@ -36,7 +36,6 @@ class RawPlayerStatistics(CamelModel):
     won_rounds: int = 0
     kast_rounds: int = 0
     damage_taken: int = 0
-    op_score: int | None = None
 
 
 class RawCharacterStatistics(CamelModel):
@@ -137,7 +136,6 @@ class RawValorantMatch(CamelModel):
     ace_count: int = 0
     clutch_count: int = 0
     multi_kills: int = 0
-    op_score: int | None = None
     party_no: int | None = None
     won_rounds: int = 0
     kast_rounds: int = 0
@@ -152,11 +150,11 @@ class AgentAggregate(BaseModel):
     losses: int
     draws: int = 0
     win_rate: float
-    acs: float
+    acs: float | None
     kd_ratio: float
     kda: float
-    adr: float
-    headshot_pct: float
+    adr: float | None
+    headshot_pct: float | None
     kills: int
     deaths: int
     assists: int
@@ -170,9 +168,9 @@ class MapAggregate(BaseModel):
     wins: int
     losses: int
     win_rate: float
-    acs: float
+    acs: float | None
     kd_ratio: float
-    adr: float
+    adr: float | None
     rounds: int
 
 
@@ -182,9 +180,9 @@ class RoleAggregate(BaseModel):
     wins: int
     losses: int
     win_rate: float
-    acs: float
+    acs: float | None
     kd_ratio: float
-    adr: float
+    adr: float | None
 
 
 class MatchSummary(BaseModel):
@@ -197,14 +195,16 @@ class MatchSummary(BaseModel):
     kills: int
     deaths: int
     assists: int
-    acs: float
-    adr: float
-    damage: float
+    acs: float | None
+    adr: float | None
+    performance_score: float | None = None
+    source_format: str | None = None
+    damage: float | None
     rounds: int
-    headshot_pct: float
-    first_kills: int
-    first_deaths: int
-    kast_pct: float
+    headshot_pct: float | None
+    first_kills: int | None
+    first_deaths: int | None
+    kast_pct: float | None
 
 
 class ValorantSummary(BaseModel):
@@ -214,26 +214,27 @@ class ValorantSummary(BaseModel):
     draws: int = 0
     win_rate: float
     rounds: int
-    acs: float
-    adr: float
+    acs: float | None
+    adr: float | None
     kd_ratio: float
     kda: float
-    headshot_pct: float
-    kast_pct: float
-    kill_participation: float
-    first_kill_death_ratio: float
-    first_kill_share: float
-    clutch_rate: float
-    acs_stddev: float
+    headshot_pct: float | None
+    kast_pct: float | None
+    kill_participation: float | None
+    first_kill_death_ratio: float | None
+    first_kill_share: float | None
+    clutch_rate: float | None
+    acs_stddev: float | None
     kda_stddev: float
 
 
 class ValorantStatsResponse(BaseModel):
     account_id: str
-    source: str = "riot"
-    data_source_label: str = "Official Riot Games API data (player opt-in required)"
+    source: str = "henrik"
+    data_source_label: str = "HenrikDev public Valorant API data"
     fetched_at: datetime
     filters: dict[str, Any]
+    available_queues: list[str] = Field(default_factory=list)
     summary: ValorantSummary
     by_agent: list[AgentAggregate]
     by_map: list[MapAggregate]
@@ -243,7 +244,7 @@ class ValorantStatsResponse(BaseModel):
 
 class ValorantSyncResponse(BaseModel):
     account_id: str
-    source: str = "op.gg"
+    source: str = "henrik"
     profile_game_name: str
     profile_tag_line: str
     queue: str
@@ -264,6 +265,62 @@ class ValorantRatingResponse(BaseModel):
     formula: str
     version: str
     source: str
-    data_source_label: str = "Scraped from op.gg (unofficial, public profile data)"
+    data_source_label: str = "HenrikDev public Valorant API data"
     benchmark_note: str
     generated_at: datetime
+
+
+class ScoreboardPlayerRow(BaseModel):
+    player_name: str = Field(default="", max_length=80)
+    team: str = Field(default="team_a", pattern="^(team_a|team_b)$")
+    agent: str | None = Field(default=None, max_length=60)
+    acs: float | None = Field(default=None, ge=0, le=1000)
+    performance_score: float | None = Field(default=None, ge=0, le=5000)
+    kills: int | None = Field(default=None, ge=0, le=100)
+    deaths: int | None = Field(default=None, ge=0, le=100)
+    assists: int | None = Field(default=None, ge=0, le=100)
+    adr: float | None = Field(default=None, ge=0, le=1000)
+    headshot_pct: float | None = Field(default=None, ge=0, le=100)
+    kast_pct: float | None = Field(default=None, ge=0, le=100)
+    first_kills: int | None = Field(default=None, ge=0, le=100)
+    first_deaths: int | None = Field(default=None, ge=0, le=100)
+    trades: int | None = Field(default=None, ge=0, le=100)
+    plants: int | None = Field(default=None, ge=0, le=100)
+    defuses: int | None = Field(default=None, ge=0, le=100)
+    multi_kills: int | None = Field(default=None, ge=0, le=100)
+
+
+class ScoreboardConfirmation(BaseModel):
+    source_format: str = Field(pattern="^(ingame|tracker_gg)$")
+    map_name: str = Field(default="", max_length=100)
+    queue: str = Field(default="", max_length=40)
+    played_at: datetime | None = None
+    team_a_rounds: int | None = Field(default=None, ge=0, le=50)
+    team_b_rounds: int | None = Field(default=None, ge=0, le=50)
+    tracked_player_index: int | None = Field(default=None, ge=0, le=19)
+    players: list[ScoreboardPlayerRow] = Field(default_factory=list, max_length=20)
+
+
+class ScoreboardExtractionResponse(BaseModel):
+    source_format: str
+    map_name: str | None = None
+    queue: str | None = None
+    played_at: datetime | None = None
+    team_a_rounds: int | None = None
+    team_b_rounds: int | None = None
+    tracked_player_index: int | None = None
+    players: list[ScoreboardPlayerRow] = Field(default_factory=list, max_length=20)
+    validation_errors: list[str] = Field(default_factory=list)
+
+
+class ScoreboardValidationResponse(BaseModel):
+    validation_errors: list[str]
+
+
+class ScoreboardConfirmationResponse(BaseModel):
+    match_id: str
+    source: str
+    player_name: str
+    rating_overall: float | None = None
+    image_retained: bool = False
+    saved_at: datetime

@@ -65,13 +65,13 @@ def test_valorant_provider_defaults_to_henrik() -> None:
 
 def test_valorant_provider_rejects_non_henrik_sources() -> None:
     environment = os.environ.copy()
-    for source in ("unknown", "opgg", "riot"):
+    for source in ("unknown", "riot"):
         environment["VALORANT_PROVIDER"] = source
 
         result = run_valorant_provider_import(environment)
 
         assert result.returncode != 0
-        assert "VALORANT_PROVIDER must be 'henrik'; Riot Valorant and op.gg are disabled." in result.stderr
+        assert "VALORANT_PROVIDER must be 'henrik'." in result.stderr
 
 
 def test_production_defaults_enable_secure_cross_site_cookies() -> None:

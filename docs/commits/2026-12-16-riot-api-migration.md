@@ -6,9 +6,9 @@ Status: Implemented; live match-history access is blocked pending Riot Productio
 
 ## Summary
 
-Switched the active Valorant API provider from the earlier op.gg MVP adapter to official Riot Web APIs. The backend now resolves Riot IDs through Account-V1, resolves agent/map/act names through VAL-CONTENT-V1, and requests matchlists/details through VAL-MATCH-V1. Riot credentials remain server-side in `api/.env` as `RIOT_API_KEY`.
+This report records an attempted migration of the active Valorant API provider to official Riot Web APIs. The backend resolved Riot IDs through Account-V1, resolved agent/map/act names through VAL-CONTENT-V1, and requested matchlists/details through VAL-MATCH-V1. Riot credentials remain server-side in `api/.env` as `RIOT_API_KEY`.
 
-The former op.gg implementation and its real fixtures are retained only for historical regression tests. `get_valorant_provider` now instantiates `RiotValorantProvider`; there is no fallback to scraping.
+The initial scraping adapter and its fixtures have since been removed. The current `get_valorant_provider` instantiates `HenrikValorantProvider`; there is no scraping fallback.
 
 ## Riot docs reviewed
 

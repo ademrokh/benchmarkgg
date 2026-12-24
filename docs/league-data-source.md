@@ -14,7 +14,7 @@ requests are made without the Riot token.
 | Resolve Riot ID to PUUID | Account-V1 `GET /riot/account/v1/accounts/by-riot-id/{gameName}/{tagLine}` | Regional cluster: `europe`, `americas`, `asia`, `sea` | Platform aliases such as `euw`/`euw1` and `na`/`na1` are normalized server-side |
 | Summoner level and profile icon | Summoner-V4 `GET /lol/summoner/v4/summoners/by-puuid/{puuid}` | Platform route | Optional enrichment; sync still works if profile fields are missing |
 | Ranked standing | League-V4 `GET /lol/league/v4/entries/by-summoner/{summonerId}` | Platform route | Rank display only; unranked or denied responses are tolerated |
-| Match history IDs | Match-V5 `GET /lol/match/v5/matches/by-puuid/{puuid}/ids` | Regional cluster | Defaults to all queues (no queue filter); supports queue filters, `type=ranked`, and `type=normal`; falls back to all queues when a ranked sync has no games |
+| Match history IDs | Match-V5 `GET /lol/match/v5/matches/by-puuid/{puuid}/ids` | Regional cluster | Defaults to all queues (no queue filter); supports known queue IDs and `type=ranked`, `type=normal`, `type=tourney`, and `type=tutorial`; unrecognized queue IDs are still stored under their numeric ID |
 | Match details | Match-V5 `GET /lol/match/v5/matches/{matchId}` | Regional cluster | All 10 participants are returned, which lets the backend identify the opposing laner |
 | Champion names and icons | Data Dragon `versions.json` and `cdn/{version}/data/en_US/champion.json` | Public CDN (no API key) | Cached in `provider_cache`; failures only remove icons/display names and never block stats |
 
@@ -68,6 +68,7 @@ stored `benchmark` data later. The configuration is exposed at `GET /league/rati
 | `POST` | `/league/accounts/{accountId}/sync` | Sync recent League matches for an owned League account (`queue` defaults to `all`, `limit`) |
 | `GET` | `/league/accounts/{accountId}/stats` | Return League summary, champions, roles, lane matchups, coaching insights, and matches (filters: `queue`, `role`, `champion`) |
 | `GET` | `/league/accounts/{accountId}/rating` | Return the explainable League rating for a queue scope (filter: `queue`) |
+| `GET` | `/league/accounts/{accountId}/weaknesses` | Return the three lowest-scoring rating categories with their source metrics, or an explicit insufficient-data result (filter: `queue`) |
 
 All League endpoints require authentication, enforce account ownership, and reject Valorant
 accounts with HTTP 400. Provider 401/403 responses become actionable 503 responses; 404 becomes an

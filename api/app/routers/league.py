@@ -29,6 +29,11 @@ from app.providers.base import (
 from app.routers.accounts import get_owned_account
 from app.schemas import LeagueSyncRequest
 from app.services.rate_limit import limiter
+from app.services.weakness import (
+    WeaknessResponse,
+    build_weakness_response,
+    get_persisted_rating_categories,
+)
 
 router = APIRouter(prefix="/league", tags=["league"])
 
@@ -155,3 +160,31 @@ def account_rating(
         )
     except NoMatchDataError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.get("/accounts/{account_id}/weaknesses", response_model=WeaknessResponse)
+def account_weaknesses(
+    queue: str | None = Query(default="ranked_solo", max_length=40),
+    account: GameAccount = Depends(_league_account),
+    db: Session = Depends(get_db),
+) -> WeaknessResponse:
+    normalized_queue = _normalize_queue_filter(queue)
+    scope = f"league:{(normalized_queue or 'all').lower()}"
+    categories = get_persisted_rating_categories(
+        db,
+        account_id=account.id,
+        game="league",
+        scope=scope,
+    )
+    try:
+        if categories is None:
+            rating = get_league_rating(db, account, queue=normalized_queue)
+            categories = rating.categories
+    except NoMatchDataError:
+        categories = None
+    return build_weakness_response(
+        account_id=account.id,
+        game="league",
+        scope=scope,
+        categories=categories,
+    )

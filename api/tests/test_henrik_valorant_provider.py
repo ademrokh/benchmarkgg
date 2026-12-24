@@ -177,6 +177,9 @@ def test_henrik_provider_normalizes_profile_and_match() -> None:
         assert match.bomb_plantings == 1
         assert match.aces == 1
         assert match.kast_rounds == 1
+        match_requests = [call for call in http.calls if "/v4/matches/" in call[1]]
+        assert match_requests
+        assert all("queue" not in call[3] for call in match_requests)
 
         stats = await provider.fetch_agent_or_champion_stats(
             "TestPlayer",

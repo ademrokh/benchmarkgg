@@ -13,8 +13,8 @@ const highlights = [
   },
   {
     number: "03",
-    title: "Grow together",
-    detail: "Give players and coaches a shared space to learn, review, and improve.",
+    title: "See what drives your score",
+    detail: "Explore transparent ratings and game-specific stats from your Valorant and League matches.",
   },
 ];
 
@@ -53,15 +53,15 @@ export default function Home() {
           </div>
         </div>
 
-        <div className="hero-art" aria-label="Illustration of player performance analytics">
+        <div className="hero-art" role="img" aria-label="Illustration of a sample player performance dashboard">
           <div className="art-glow" />
           <div className="art-card art-card-back">
             <div className="art-card-header">
-              <span>PERFORMANCE TREND</span><span className="trend-period">LAST 30 DAYS</span>
+              <span>SAMPLE PERFORMANCE TREND</span><span className="trend-period">ILLUSTRATION</span>
             </div>
             <div className="chart-area">
               <div className="chart-grid"><i /><i /><i /><i /></div>
-              <svg className="chart-line" viewBox="0 0 400 170" role="img" aria-label="An upward performance trend">
+              <svg className="chart-line" viewBox="0 0 400 170" aria-hidden="true" focusable="false">
                 <defs>
                   <linearGradient id="chartFill" x1="0" x2="0" y1="0" y2="1">
                     <stop offset="0%" stopColor="#32cd6b" stopOpacity=".25" />
@@ -78,8 +78,8 @@ export default function Home() {
           <div className="art-card art-card-front">
             <div className="player-row">
               <div className="player-avatar">07</div>
-              <div><span className="player-label">PLAYER SNAPSHOT</span><strong>YOUR GAME, IN FOCUS</strong></div>
-              <span className="live-indicator" aria-label="Active" />
+              <div><span className="player-label">SAMPLE SNAPSHOT</span><strong>YOUR GAME, IN FOCUS</strong></div>
+              <span className="live-indicator" aria-hidden="true" />
             </div>
             <div className="snapshot-metrics">
               <div><span>CONSISTENCY</span><strong>↑</strong></div>

@@ -4,16 +4,17 @@ The Benchmark.gg web application is built with Next.js 16, React 19, and TypeScr
 
 ## Run locally
 
-Start the API from the sibling `api` directory first. API setup is documented in [the API README](../api/README.md).
+For the complete local app, follow the root [README quick start](../README.md),
+which configures Neon Auth for the browser dashboard and starts both services.
+The API's legacy authentication mode is intended for API-only development and
+tests; it does not authenticate the dashboard's Neon sessions.
 
 From this directory:
 
 ```powershell
+if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }
 npm install
-npm run dev
 ```
-
-Open [http://localhost:3000](http://localhost:3000).
 
 ## API configuration
 
@@ -25,6 +26,20 @@ NEXT_PUBLIC_API_URL=http://localhost:8000
 NEON_AUTH_BASE_URL=https://your-neon-auth-url.neonauth.aws.neon.tech/neondb/auth
 NEON_AUTH_COOKIE_SECRET=<generated-secret-at-least-32-characters>
 ```
+
+Set `NEON_AUTH_BASE_URL` to the same Neon Auth URL configured in `api/.env`, and
+generate a random `NEON_AUTH_COOKIE_SECRET` of at least 32 characters. Restart
+the development server after changing environment variables. See the
+[API README](../api/README.md) for the API Python version and server-side provider
+credentials required for live game data.
+
+After configuring `.env.local`, start the frontend:
+
+```powershell
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000).
 
 For Vercel, set `NEXT_PUBLIC_API_URL` in the Vercel project environment to the deployed
 FastAPI origin. Use a Production value for `https://...` and a Preview value only for

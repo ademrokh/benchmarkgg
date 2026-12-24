@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../../lib/api";
+import RatingWeaknessesPanel, { type WeaknessResponse } from "./rating-weaknesses";
+import ValorantScoreboardImport from "./valorant-scoreboard-import";
 
 type GameAccount = {
   id: string;
@@ -22,17 +24,17 @@ type Summary = {
   draws: number;
   win_rate: number;
   rounds: number;
-  acs: number;
-  adr: number;
+  acs: number | null;
+  adr: number | null;
   kd_ratio: number;
   kda: number;
-  headshot_pct: number;
-  kast_pct: number;
-  kill_participation: number;
-  first_kill_death_ratio: number;
-  first_kill_share: number;
-  clutch_rate: number;
-  acs_stddev: number;
+  headshot_pct: number | null;
+  kast_pct: number | null;
+  kill_participation: number | null;
+  first_kill_death_ratio: number | null;
+  first_kill_share: number | null;
+  clutch_rate: number | null;
+  acs_stddev: number | null;
   kda_stddev: number;
 };
 
@@ -43,11 +45,11 @@ type AgentAggregate = {
   wins: number;
   losses: number;
   win_rate: number;
-  acs: number;
+  acs: number | null;
   kd_ratio: number;
   kda: number;
-  adr: number;
-  headshot_pct: number;
+  adr: number | null;
+  headshot_pct: number | null;
 };
 
 type MapAggregate = {
@@ -56,9 +58,9 @@ type MapAggregate = {
   wins: number;
   losses: number;
   win_rate: number;
-  acs: number;
+  acs: number | null;
   kd_ratio: number;
-  adr: number;
+  adr: number | null;
 };
 
 type MatchSummary = {
@@ -71,14 +73,16 @@ type MatchSummary = {
   kills: number;
   deaths: number;
   assists: number;
-  acs: number;
-  adr: number;
-  damage: number;
+  acs: number | null;
+  adr: number | null;
+  performance_score: number | null;
+  source_format: string | null;
+  damage: number | null;
   rounds: number;
   headshot_pct: number;
-  first_kills: number;
-  first_deaths: number;
-  kast_pct: number;
+  first_kills: number | null;
+  first_deaths: number | null;
+  kast_pct: number | null;
 };
 
 type ValorantStats = {
@@ -86,6 +90,7 @@ type ValorantStats = {
   source: string;
   data_source_label: string;
   fetched_at: string;
+  available_queues: string[];
   summary: Summary;
   by_agent: AgentAggregate[];
   by_map: MapAggregate[];
@@ -136,14 +141,35 @@ type SyncResponse = {
   synced_at: string;
 };
 
-function formatNumber(value: number, digits = 1): string {
-  return Number.isFinite(value) ? value.toFixed(digits) : "—";
+function formatNumber(value: number | null | undefined, digits = 1): string {
+  return value !== null && value !== undefined && Number.isFinite(value) ? value.toFixed(digits) : "—";
 }
 
 function formatDate(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function formatQueueLabel(queue: string): string {
+  const normalized = queue.trim().toLowerCase();
+  const knownLabels: Record<string, string> = {
+    competitive: "Competitive",
+    deathmatch: "Deathmatch",
+    ggteam: "Team Deathmatch",
+    premier: "Premier",
+    spikerush: "Spike Rush",
+    swiftplay: "Swiftplay",
+    teamdeathmatch: "Team Deathmatch",
+    unrated: "Unrated",
+  };
+  return (
+    knownLabels[normalized] ??
+    normalized
+      .split(/[_-]/)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+      .join(" ")
+  );
 }
 
 function RadarChart({ categories }: { categories: Record<string, RatingCategory> }) {
@@ -217,6 +243,9 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
   const [mapName, setMapName] = useState("");
   const [stats, setStats] = useState<ValorantStats | null>(null);
   const [rating, setRating] = useState<ValorantRating | null>(null);
+  const [weaknesses, setWeaknesses] = useState<WeaknessResponse | null>(null);
+  const [weaknessError, setWeaknessError] = useState("");
+  const [ratingError, setRatingError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -228,25 +257,55 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
     if (mapName) params.set("map", mapName);
     const ratingParams = new URLSearchParams();
     ratingParams.set("queue", queue);
+    const ratingRequest = apiFetch<ValorantRating>(
+      `/valorant/accounts/${accountId}/rating?${ratingParams.toString()}`,
+      { signal: controller.signal },
+    );
+    const weaknessRequest = ratingRequest.then(
+      () =>
+        apiFetch<WeaknessResponse>(
+          `/valorant/accounts/${accountId}/weaknesses?${ratingParams.toString()}`,
+          { signal: controller.signal },
+        ),
+      () =>
+        apiFetch<WeaknessResponse>(
+          `/valorant/accounts/${accountId}/weaknesses?${ratingParams.toString()}`,
+          { signal: controller.signal },
+        ),
+    );
 
-    Promise.all([
+    Promise.allSettled([
       apiFetch<ValorantStats>(`/valorant/accounts/${accountId}/stats?${params.toString()}`, {
         signal: controller.signal,
       }),
-      apiFetch<ValorantRating>(`/valorant/accounts/${accountId}/rating?${ratingParams.toString()}`, {
-        signal: controller.signal,
-      }),
+      ratingRequest,
+      weaknessRequest,
     ])
-      .then(([statsData, ratingData]) => {
-        setStats(statsData);
-        setRating(ratingData);
-        setError("");
-      })
-      .catch((err: unknown) => {
+      .then(([statsResult, ratingResult, weaknessResult]) => {
         if (controller.signal.aborted) return;
-        setStats(null);
-        setRating(null);
-        setError(err instanceof Error ? err.message : "Could not load Valorant analysis.");
+        if (statsResult.status === "fulfilled") {
+          setStats(statsResult.value);
+          setError("");
+        } else {
+          setStats(null);
+          setError(
+            statsResult.reason instanceof Error
+              ? statsResult.reason.message
+              : "Could not load Valorant statistics.",
+          );
+        }
+        setRating(ratingResult.status === "fulfilled" ? ratingResult.value : null);
+        setRatingError(
+          ratingResult.status === "rejected" && ratingResult.reason instanceof Error
+            ? ratingResult.reason.message
+            : "",
+        );
+        setWeaknesses(weaknessResult.status === "fulfilled" ? weaknessResult.value : null);
+        setWeaknessError(
+          weaknessResult.status === "rejected" && weaknessResult.reason instanceof Error
+            ? weaknessResult.reason.message
+            : "",
+        );
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -256,12 +315,23 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
   }, [accountId, refreshKey, queue, agent, mapName]);
 
   if (loading) return <p className="workspace-status">Loading Valorant analysis…</p>;
-  if (error) return <p className="form-error" role="alert">{error}</p>;
-  if (!stats || !rating) return null;
+  if (error) {
+    return (
+      <div className="valorant-report">
+        <p className="form-error" role="alert">{error}</p>
+        <RatingWeaknessesPanel data={weaknesses} error={weaknessError} />
+      </div>
+    );
+  }
+  if (!stats) return <RatingWeaknessesPanel data={weaknesses} error={weaknessError} />;
 
   const summary = stats.summary;
-  const categoryEntries = Object.entries(rating.categories);
+  const categoryEntries = rating ? Object.entries(rating.categories) : [];
   const maxAgentGames = Math.max(...stats.by_agent.map((item) => item.games), 1);
+  const ingameScreenshotsOnly =
+    stats.source === "screenshot" &&
+    stats.matches.length > 0 &&
+    stats.matches.every((match) => match.source_format === "ingame");
 
   return (
     <div className="valorant-report">
@@ -274,8 +344,12 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
           <label className="filter-field">
             <span>QUEUE</span>
             <select value={queue} onChange={(event) => setQueue(event.target.value)}>
-              <option value="competitive">Competitive</option>
-              <option value="all">All stored queues</option>
+              <option value="all">All queues</option>
+              {stats.available_queues.map((availableQueue) => (
+                <option key={availableQueue} value={availableQueue}>
+                  {formatQueueLabel(availableQueue)}
+                </option>
+              ))}
             </select>
           </label>
           <label className="filter-field">
@@ -310,11 +384,12 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
       </div>
 
       <p className="source-note">
-        <strong>Data source:</strong> {stats.data_source_label}. Benchmark reference: {rating.benchmark_note}
+        <strong>Data source:</strong> {stats.data_source_label}
+        {rating ? `. Benchmark reference: ${rating.benchmark_note}` : ""}
       </p>
 
       <div className="report-grid">
-        <section className="panel rating-panel" aria-labelledby="rating-heading">
+        {rating ? <section className="panel rating-panel" aria-labelledby="rating-heading">
           <div className="panel-heading">
             <div>
               <p className="panel-kicker">EXPLAINABLE RATING · {rating.version.toUpperCase()}</p>
@@ -328,7 +403,16 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
           <RadarChart categories={rating.categories} />
           <p className="rating-explanation">{rating.explanation}</p>
           <p className="rating-formula">{rating.formula}</p>
-        </section>
+        </section> : (
+          <section className="panel rating-panel" aria-label="Rating unavailable">
+            <p className="panel-kicker">RATING UNAVAILABLE</p>
+            <p>
+              {ratingError.includes("No provider-backed Valorant metrics")
+                ? "Screenshot-imported matches do not contain enough measured metrics to calculate a fair rating."
+                : ratingError || "A rating is not available for this account yet."}
+            </p>
+          </section>
+        )}
 
         <section className="panel summary-panel" aria-labelledby="summary-heading">
           <div className="panel-heading">
@@ -339,14 +423,14 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
             <span className="sample-pill">{summary.games} matches</span>
           </div>
           <div className="metric-grid">
-            <div><span>ACS</span><strong>{formatNumber(summary.acs, 0)}</strong></div>
-            <div><span>ADR</span><strong>{formatNumber(summary.adr, 0)}</strong></div>
+            <div><span>ACS</span><strong>{ingameScreenshotsOnly ? "—" : formatNumber(summary.acs, 0)}</strong></div>
+            <div><span>ADR</span><strong>{ingameScreenshotsOnly ? "—" : formatNumber(summary.adr, 0)}</strong></div>
             <div><span>K/D</span><strong>{formatNumber(summary.kd_ratio, 2)}</strong></div>
             <div><span>WIN RATE</span><strong>{formatNumber(summary.win_rate, 0)}%</strong></div>
-            <div><span>KAST</span><strong>{formatNumber(summary.kast_pct, 0)}%</strong></div>
-            <div><span>HEADSHOT</span><strong>{formatNumber(summary.headshot_pct, 0)}%</strong></div>
-            <div><span>FIRST K/D</span><strong>{formatNumber(summary.first_kill_death_ratio, 2)}</strong></div>
-            <div><span>KILL PART.</span><strong>{formatNumber(summary.kill_participation, 0)}%</strong></div>
+            <div><span>KAST</span><strong>{summary.kast_pct === null ? "—" : `${formatNumber(summary.kast_pct, 0)}%`}</strong></div>
+            <div><span>HEADSHOT</span><strong>{summary.headshot_pct === null ? "—" : `${formatNumber(summary.headshot_pct, 0)}%`}</strong></div>
+            <div><span>FIRST K/D</span><strong>{summary.first_kill_death_ratio === null ? "—" : formatNumber(summary.first_kill_death_ratio, 2)}</strong></div>
+            <div><span>KILL PART.</span><strong>{summary.kill_participation === null ? "—" : `${formatNumber(summary.kill_participation, 0)}%`}</strong></div>
           </div>
           <p className="panel-footnote">
             {summary.wins}W · {summary.losses}L{summary.draws ? ` · ${summary.draws}D` : ""} across {summary.rounds} rounds
@@ -354,7 +438,9 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
         </section>
       </div>
 
-      <section className="panel" aria-labelledby="categories-heading">
+      <RatingWeaknessesPanel data={weaknesses} error={weaknessError} />
+
+      {rating && <section className="panel" aria-labelledby="categories-heading">
         <div className="panel-heading">
           <div>
             <p className="panel-kicker">TRANSPARENT WEIGHTS</p>
@@ -389,7 +475,7 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
             </article>
           ))}
         </div>
-      </section>
+      </section>}
 
       <div className="report-grid">
         <section className="panel" aria-labelledby="maps-heading">
@@ -475,6 +561,7 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
                 <th>Result</th>
                 <th>K / D / A</th>
                 <th>ACS</th>
+                <th>Perf. score</th>
                 <th>ADR</th>
                 <th>KAST</th>
                 <th>HS %</th>
@@ -492,10 +579,11 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
                   </td>
                   <td>{match.kills} / {match.deaths} / {match.assists}</td>
                   <td>{formatNumber(match.acs, 0)}</td>
+                  <td>{formatNumber(match.performance_score, 0)}</td>
                   <td>{formatNumber(match.adr, 0)}</td>
-                  <td>{formatNumber(match.kast_pct, 0)}%</td>
-                  <td>{formatNumber(match.headshot_pct, 0)}%</td>
-                  <td>{match.first_kills} / {match.first_deaths}</td>
+                  <td>{match.kast_pct === null ? "—" : `${formatNumber(match.kast_pct, 0)}%`}</td>
+                  <td>{match.headshot_pct === null ? "—" : `${formatNumber(match.headshot_pct, 0)}%`}</td>
+                  <td>{formatNumber(match.first_kills, 0)} / {formatNumber(match.first_deaths, 0)}</td>
                 </tr>
               ))}
             </tbody>
@@ -584,11 +672,11 @@ export default function ValorantWorkspace() {
     try {
       const result = await apiFetch<SyncResponse>(`/valorant/accounts/${accountId}/sync`, {
         method: "POST",
-        body: JSON.stringify({ queue: "competitive", limit: 20 }),
+        body: JSON.stringify({ queue: "all", limit: 20 }),
       });
       setSyncMessage(
         result.matches_fetched === 0
-          ? "Sync completed, but op.gg returned no recent matches for this account."
+          ? "Sync completed, but HenrikDev returned no recent matches for this account."
           : `Synced ${result.matches_fetched} matches (${result.matches_stored} new, ${result.matches_existing} already stored).`,
       );
       setRefreshKey((value) => value + 1);
@@ -619,7 +707,6 @@ export default function ValorantWorkspace() {
               minLength={3}
               maxLength={64}
             />
-            <small>Valorant match history is currently read from op.gg public profile data.</small>
           </label>
           <label className="form-field">
             <span>Region</span>
@@ -643,6 +730,10 @@ export default function ValorantWorkspace() {
             Link Valorant account
           </button>
         </form>
+        <p className="panel-footnote">
+          Valorant match history is read from HenrikDev. Sync collects the 20 most recent matches across all game
+          modes available from the provider.
+        </p>
 
         {error && <p className="form-error" role="alert">{error}</p>}
         {syncMessage && <p className="sync-note" role="status">{syncMessage}</p>}
@@ -686,6 +777,13 @@ export default function ValorantWorkspace() {
         )}
       </section>
 
+      {selectedAccount && (
+        <ValorantScoreboardImport
+          accountId={selectedAccount.id}
+          onImported={() => setRefreshKey((value) => value + 1)}
+        />
+      )}
+
       {selectedAccount ? (
         <ValorantReport accountId={selectedAccount.id} refreshKey={refreshKey} />
       ) : (
@@ -693,8 +791,7 @@ export default function ValorantWorkspace() {
           <p className="panel-kicker">START HERE</p>
           <h2>Link a Riot ID to see your Valorant profile.</h2>
           <p>
-            We read public profile match history from op.gg, normalize every match, and explain each rating category
-            with the metrics behind it.
+            We read public match history through HenrikDev and explain each rating category with the metrics behind it.
           </p>
         </section>
       )}

@@ -69,7 +69,7 @@ class GameAccountResponse(BaseModel):
 
 
 class ValorantSyncRequest(BaseModel):
-    queue: str = Field(default="competitive", min_length=2, max_length=40)
+    queue: str = Field(default="all", min_length=2, max_length=40)
     limit: int = Field(default=20, ge=1, le=100)
 
     @field_validator("queue")

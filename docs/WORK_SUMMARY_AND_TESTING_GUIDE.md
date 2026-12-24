@@ -8,7 +8,7 @@ Scope: Valorant end-to-end slice, shared provider architecture, Riot ID linking,
 
 ## Current data-source status
 
-Valorant is restricted to HenrikDev through `VALORANT_PROVIDER=henrik`; the API rejects any other value. The old op.gg and Riot Valorant adapters remain only as historical reference/tests and are not selectable. League of Legends uses the official Riot Account-V1, Summoner-V4, League-V4, and Match-V5 APIs.
+Valorant uses HenrikDev through `VALORANT_PROVIDER=henrik`; the API rejects any other value. No legacy Valorant scraper adapter is retained. League of Legends uses the official Riot Account-V1, Summoner-V4, League-V4, and Match-V5 APIs.
 
 ## Part 1 — Work Summary
 
@@ -59,7 +59,7 @@ Migration upgrade and downgrade verified on SQLite.
   - VAL-MATCH-V1 obtains matchlists/details, but requires Riot-approved Production API access and player opt-in through RSO.
 - `RIOT_API_KEY` is server-only. Never add it to frontend configuration, `NEXT_PUBLIC_*`, logs, docs, or commits.
 - The local development key was live-tested: Account-V1 and VAL-CONTENT-V1 succeeded, while VAL-MATCH-V1 returned 403 as expected for a development key.
-- No scraping fallback is used. The former op.gg adapter and saved fixtures remain only as historical regression material and are not selected by the API.
+- No scraping fallback is used; Valorant match collection uses HenrikDev.
 - RSO OAuth ownership verification is a required follow-up; entering a Riot ID is not proof of account ownership.
 
 #### Valorant stats, map aggregates, and explainable ratings (US-06, US-08)
@@ -69,6 +69,7 @@ API endpoints:
 - `POST /valorant/accounts/{account_id}/sync` — resolve the Riot profile, fetch opted-in match details (queue/limit), derive agent stats, upsert match/participant/metrics, persist a rating.
 - `GET /valorant/accounts/{account_id}/stats?queue=&agent=&map=` — summary, by-agent, by-map, by-role aggregates, and recent match log; includes `data_source_label`.
 - `GET /valorant/accounts/{account_id}/rating?queue=` — overall score, category scores, backing metrics/percentiles/weights, explanation, formula, version, benchmark note.
+- `GET /valorant/accounts/{account_id}/weaknesses?queue=` — three deterministic focus areas from the saved rating, or an explicit insufficient-data result.
 - `GET /valorant/rating-config` — transparent v1 category/metric weights and reference points.
 
 Rating engine (`api/app/services/rating.py`):
@@ -109,7 +110,7 @@ Rating engine (`api/app/services/rating.py`):
 | Provider HTTP behavior | 4 tests: retries, robots.txt, 403/429 stop, typed errors | **PASS** |
 | Rating engine | 5 tests: interpolation/clamping, lower-is-better, validation, weights/explanations | **PASS** |
 | Riot VALORANT provider | 4 tests: Account/Content/Match normalization, typed 403/404, missing-key behavior | **PASS** |
-| Historical op.gg fixture adapter | 2 tests: saved fixture parsing/aggregates + database cache; no longer active | **PASS** |
+| HenrikDev Valorant adapter | Mocked profile/match normalization and provider behavior | **PASS** |
 | Riot account linking | 1 test: auth, validation, duplicate, list/filter, ownership isolation, delete | **PASS** |
 | Valorant API flow | 1 test: fixture sync/resync, stats/filters, rating, rating config, wrong-game rejection, delete | **PASS** |
 | **Total API suite** | **27 tests** | **27 passed, 0 failed** |
@@ -125,10 +126,10 @@ Not yet verified live: deployed Vercel/Neon environment, Docker Compose runtime,
 
 - The configured Riot development key can access Account-V1 and VAL-CONTENT-V1, but VAL-MATCH-V1 returns 403. Match-history sync remains gated until Riot approves Production API access and RSO for the product.
 - RSO sign-in, callback, secure token persistence/refresh/revocation, and PUUID ownership binding are not implemented. Riot ID entry alone does not establish ownership.
-- The former op.gg scraper is not selected in production; screenshot import (US-09) remains a separate future feature.
+- Valorant screenshot import supports in-game and Tracker.gg layouts, with browser review and confirmation still pending.
 - Rating reference points are configured estimates; they should be recalibrated from stored benchmark data.
-- No per-user rate limit on sync endpoints yet.
-- Screenshot import (US-09), weakness detection (US-11), learning resources (US-12), scoreboard AI analysis (US-13), organizations/events/VOD (US-14–16), and shared League UI are not implemented yet.
+- Sync endpoints use an in-memory per-user rate limit of five requests per minute; limiter state resets when the API process restarts.
+- Weakness detection (US-11) is implemented deterministically from saved rating categories for both games; it uses no LLM or external provider. Learning resources (US-12), scoreboard AI analysis (US-13), organizations/events/VOD (US-14–16), and shared League UI are not implemented yet.
 - Frontend live browser flow with Neon Auth was not exercised in this environment; local API testing uses `AUTH_PROVIDER=legacy` cookies, while the frontend uses Neon Auth and requires `AUTH_PROVIDER=neon` on the API plus matching Neon configuration.
 
 ---

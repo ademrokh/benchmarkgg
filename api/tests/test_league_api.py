@@ -428,6 +428,27 @@ def test_league_account_linking_ownership_and_sync_stats_rating() -> None:
             all_rating = client.get(f"/league/accounts/{account_id}/rating", params={"queue": "all"})
             assert all_rating.status_code == 200
             assert all_rating.json()["scope"] == "league:all"
+            weaknesses = client.get(
+                f"/league/accounts/{account_id}/weaknesses",
+                params={"queue": "all"},
+            )
+            assert weaknesses.status_code == 200, weaknesses.text
+            weakness_body = weaknesses.json()
+            assert weakness_body["status"] == "ready"
+            assert len(weakness_body["focus_areas"]) == 3
+            for area in weakness_body["focus_areas"]:
+                source_category = all_rating.json()["categories"][area["key"]]
+                assert area["score"] == source_category["score"]
+                assert area["weight"] == source_category["weight"]
+                for metric in area["metrics"]:
+                    source_metric = next(
+                        item
+                        for item in source_category["metrics"]
+                        if item["key"] == metric["key"]
+                    )
+                    assert metric["value"] == source_metric["value"]
+                    assert metric["percentile"] == source_metric["percentile"]
+                    assert metric["weight"] == source_metric["weight"]
 
             config = client.get("/league/rating-config")
             assert config.status_code == 200
@@ -438,6 +459,7 @@ def test_league_account_linking_ownership_and_sync_stats_rating() -> None:
             register(client, "intruder@example.com")
             assert client.get(f"/league/accounts/{account_id}/stats").status_code == 404
             assert client.get(f"/league/accounts/{account_id}/rating").status_code == 404
+            assert client.get(f"/league/accounts/{account_id}/weaknesses").status_code == 404
             assert (
                 client.post(
                     f"/league/accounts/{account_id}/sync",

@@ -17,7 +17,7 @@ Benchmark.gg is a performance-analysis platform for competitive players and coac
 
 The current dashboard supports two games:
 
-- **Valorant:** exclusively HenrikDev (`VALORANT_PROVIDER=henrik`). Riot Valorant and op.gg are not selectable.
+- **Valorant:** exclusively HenrikDev (`VALORANT_PROVIDER=henrik`).
 - **League of Legends:** official Riot Account-V1, Summoner-V4, League-V4, Match-V5, and Data Dragon APIs.
 
 ## 2. Repository Layout
@@ -67,7 +67,7 @@ The repository history shows the following major phases.
 
 The most important history decisions are:
 
-- The initial Valorant implementation used an unofficial op.gg adapter and saved fixtures.
+- The initial Valorant provider was later replaced with HenrikDev for ongoing account and match collection.
 - The project then migrated to Riot's official Valorant APIs, but a development key could not access personal match history.
 - The active Valorant provider was later changed to HenrikDev for live account/match access.
 - The Riot Valorant adapter remains available for approved Production API/RSO deployments.
@@ -231,9 +231,8 @@ The active provider was live-verified on 2026-12-19:
 
 ### Excluded provider options
 
-The old op.gg and Riot Valorant adapters remain in the repository for historical tests and
-reference, but the API does not select either adapter. `VALORANT_PROVIDER=opgg` or `riot` is rejected
-at startup. Riot API credentials are used by the League of Legends provider, not by Valorant.
+Only HenrikDev is selectable for Valorant; any other `VALORANT_PROVIDER` value is rejected at
+startup. Riot API credentials are used by the League of Legends provider, not by Valorant.
 
 The configured development key was live-tested:
 

@@ -48,7 +48,7 @@ if AUTH_PROVIDER not in {"legacy", "neon"}:
     raise RuntimeError("AUTH_PROVIDER must be 'legacy' or 'neon'.")
 
 if VALORANT_PROVIDER != "henrik":
-    raise RuntimeError("VALORANT_PROVIDER must be 'henrik'; Riot Valorant and op.gg are disabled.")
+    raise RuntimeError("VALORANT_PROVIDER must be 'henrik'.")
 
 if AUTH_PROVIDER == "neon" and not NEON_AUTH_JWKS_URL:
     raise RuntimeError("NEON_AUTH_BASE_URL or NEON_AUTH_JWKS_URL is required for Neon auth.")

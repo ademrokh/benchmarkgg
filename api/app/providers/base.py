@@ -95,7 +95,6 @@ class NormalizedMatch(NormalizedModel):
     clutches: int = 0
     multi_kills: int = 0
     performance_score: float | None = None
-    op_score: int | None = None
     round_results: str | None = None
     # League of Legends specific fields (optional so Valorant matches remain unchanged).
     cs: int = 0
