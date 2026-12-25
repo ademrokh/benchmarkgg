@@ -54,6 +54,7 @@ def get_neon_current_user(request: Request, db: Session) -> User:
             signing_key.key,
             algorithms=["EdDSA"],
             options={"require": ["sub", "exp", "iat"], "verify_aud": False},
+            leeway=5,
         )
     except (jwt.InvalidTokenError, jwt.PyJWTError, KeyError) as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated.") from exc

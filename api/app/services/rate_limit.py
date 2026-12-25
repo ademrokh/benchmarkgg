@@ -39,6 +39,7 @@ def get_authenticated_user_key(request: Request) -> str:
                         signing_key.key,
                         algorithms=["EdDSA"],
                         options={"require": ["sub", "exp", "iat"], "verify_aud": False},
+                        leeway=5,
                     )
                     subject = str(claims["sub"])
                     if subject:

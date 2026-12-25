@@ -120,17 +120,18 @@ Rating engine (`api/app/services/rating.py`):
 | Frontend typecheck | `npm run typecheck` | **PASS** |
 | Frontend production build | `npm run build` | **PASS** |
 
-Not yet verified live: deployed Vercel/Neon environment, Docker Compose runtime, GitHub Actions run, automated browser E2E, and the dashboard with a live Neon session against a Neon-mode API.
+Not yet verified live: deployed Vercel/Neon environment, Docker Compose runtime, GitHub Actions run, and automated browser E2E. An authenticated local browser smoke was completed against the local Neon-mode API and SQLite database.
 
 ### 1.3 Known limitations and remaining work
 
 - The configured Riot development key can access Account-V1 and VAL-CONTENT-V1, but VAL-MATCH-V1 returns 403. Match-history sync remains gated until Riot approves Production API access and RSO for the product.
 - RSO sign-in, callback, secure token persistence/refresh/revocation, and PUUID ownership binding are not implemented. Riot ID entry alone does not establish ownership.
-- Valorant screenshot import supports in-game and Tracker.gg layouts, ranked and non-ranked examples, and API-side review/confirmation flows. Browser review and confirmation using a linked account remain pending.
+- Valorant screenshot import supports in-game and Tracker.gg layouts, ranked and non-ranked examples, and API-side review/confirmation flows. An authenticated local browser smoke extracted and validated the supplied in-game PNG fixture; it was discarded without saving. Review and confirmation using the user's own screenshot remain pending.
 - Rating reference points are configured estimates; they should be recalibrated from stored benchmark data.
 - Sync endpoints use an in-memory per-user rate limit of five requests per minute; limiter state resets when the API process restarts.
 - Weakness detection (US-11) is implemented deterministically from saved rating categories for both games; it uses no LLM or external provider and does not fulfill the separate AI-advice acceptance criterion. Learning resources (US-12), scoreboard AI analysis (US-13), and organizations/events/VOD (US-14–16) are not implemented yet.
-- Frontend live browser flow with Neon Auth was not exercised in this environment; local API testing uses `AUTH_PROVIDER=legacy` cookies, while the frontend uses Neon Auth and requires `AUTH_PROVIDER=neon` on the API plus matching Neon configuration.
+- Local browser smoke exercised Neon Auth against a Neon-mode API, using local SQLite; the hosted deployment and cross-origin cookie flow remain unverified. Automated API tests continue to use legacy auth unless a test explicitly supplies a Neon bearer token.
+- Neon bearer verification allows a 5-second `iat` clock-skew window; an authenticated local reload passed without API errors after this adjustment.
 
 ---
 

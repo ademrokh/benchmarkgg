@@ -18,7 +18,7 @@ def raw_urlsafe(value: bytes) -> str:
     return urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
 
 
-def create_neon_token() -> tuple[str, dict, str]:
+def create_neon_token(*, iat_offset_seconds: int = 0) -> tuple[str, dict, str]:
     private_key = Ed25519PrivateKey.generate()
     public_key = private_key.public_key().public_bytes_raw()
     kid = "test-neon-key"
@@ -30,7 +30,7 @@ def create_neon_token() -> tuple[str, dict, str]:
             "email": "neon@example.com",
             "role": "authenticated",
             "emailVerified": True,
-            "iat": now,
+            "iat": now + timedelta(seconds=iat_offset_seconds),
             "exp": now + timedelta(minutes=10),
         },
         private_key,
@@ -71,6 +71,25 @@ def test_neon_bearer_token_materializes_application_user(monkeypatch) -> None:
         assert user.email == "neon@example.com"
         assert user.role == "casual"
         assert user.email_verified is True
+
+    Base.metadata.drop_all(bind=engine)
+
+
+def test_neon_bearer_token_accepts_small_future_iat_clock_skew(monkeypatch) -> None:
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
+    SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+
+    token, jwks, user_id = create_neon_token(iat_offset_seconds=3)
+    monkeypatch.setattr(deps, "AUTH_PROVIDER", "neon")
+    monkeypatch.setattr(deps, "get_neon_jwks", lambda: jwks)
+
+    with SessionLocal() as db:
+        class Request:
+            headers = {"Authorization": f"Bearer {token}"}
+
+        user = deps.get_neon_current_user(Request(), db)
+        assert user.id == user_id
 
     Base.metadata.drop_all(bind=engine)
 

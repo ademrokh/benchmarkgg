@@ -77,10 +77,20 @@ def _b64url(value: bytes) -> str:
     return urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
 
 
-def _neon_token(private_key: Ed25519PrivateKey, subject: str, kid: str) -> str:
+def _neon_token(
+    private_key: Ed25519PrivateKey,
+    subject: str,
+    kid: str,
+    *,
+    iat_offset_seconds: int = 0,
+) -> str:
     now = datetime.now(timezone.utc)
     return jwt.encode(
-        {"sub": subject, "iat": now, "exp": now + timedelta(minutes=5)},
+        {
+            "sub": subject,
+            "iat": now + timedelta(seconds=iat_offset_seconds),
+            "exp": now + timedelta(minutes=5),
+        },
         private_key,
         algorithm="EdDSA",
         headers={"kid": kid},
@@ -117,10 +127,12 @@ def test_neon_rate_limit_key_requires_verified_token(monkeypatch) -> None:
     owner_id = str(uuid4())
     other_user_id = str(uuid4())
     owner_token = _neon_token(signing_key, owner_id, kid)
+    future_owner_token = _neon_token(signing_key, owner_id, kid, iat_offset_seconds=3)
     other_user_token = _neon_token(signing_key, other_user_id, kid)
     forged_token = _neon_token(attacker_key, "chosen-bucket", kid)
 
     assert rate_limit.get_authenticated_user_key(_request_with_bearer(owner_token)) == f"user:{owner_id}"
+    assert rate_limit.get_authenticated_user_key(_request_with_bearer(future_owner_token)) == f"user:{owner_id}"
     assert rate_limit.get_authenticated_user_key(_request_with_bearer(other_user_token)) == f"user:{other_user_id}"
     assert rate_limit.get_authenticated_user_key(_request_with_bearer(forged_token)) == "ip:203.0.113.10"
 

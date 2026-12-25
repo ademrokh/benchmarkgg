@@ -89,3 +89,15 @@ The dashboard reads and signs out through the Neon session. If the Neon SDK expo
 - `app/dashboard/page.tsx` - authenticated starter profile
 - `app/components/` - shared authentication UI components
 - `app/globals.css` - shared theme and application styles
+
+## Valorant thumbnails
+
+Drop authorized thumbnail files into:
+
+- `public/valorant/agents/`
+- `public/valorant/maps/`
+
+Use PNG files named with the lowercase item name converted to a hyphenated slug,
+for example `agents/kay-o.png` and `maps/ascent.png`. The Valorant
+workspace uses these thumbnails in the agent pool and map/match tables. Missing
+files show an initial placeholder until the matching image is added.

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../../lib/api";
 import RatingWeaknessesPanel, { type WeaknessResponse } from "./rating-weaknesses";
@@ -147,6 +148,40 @@ type SyncResponse = {
   rating_overall: number | null;
   synced_at: string;
 };
+
+type ValorantThumbnailKind = "agents" | "maps";
+
+function thumbnailSlug(name: string): string {
+  return name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+function ValorantThumbnail({ kind, name }: { kind: ValorantThumbnailKind; name: string }) {
+  const [unavailable, setUnavailable] = useState(false);
+  const dimensions = kind === "maps" ? { width: 48, height: 32 } : { width: 40, height: 40 };
+  const src = `/valorant/${kind}/${thumbnailSlug(name)}.png`;
+
+  return (
+    <span className={`valorant-thumbnail valorant-thumbnail-${kind}`} aria-hidden="true">
+      {unavailable ? (
+        <span className="valorant-thumbnail-fallback">{name.trim().charAt(0).toUpperCase() || "?"}</span>
+      ) : (
+        <Image
+          src={src}
+          alt=""
+          width={dimensions.width}
+          height={dimensions.height}
+          unoptimized
+          onError={() => setUnavailable(true)}
+        />
+      )}
+    </span>
+  );
+}
 
 function formatNumber(value: number | null | undefined, digits = 1): string {
   return value !== null && value !== undefined && Number.isFinite(value) ? value.toFixed(digits) : "—";
@@ -535,7 +570,12 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
               <tbody>
                 {stats.by_map.map((item) => (
                   <tr key={item.map_name}>
-                    <td><strong>{item.map_name}</strong></td>
+                    <td>
+                      <span className="valorant-item-identity">
+                        <ValorantThumbnail kind="maps" name={item.map_name} />
+                        <strong>{item.map_name}</strong>
+                      </span>
+                    </td>
                     <td>{item.games}</td>
                     <td>{item.wins}–{item.losses}</td>
                     <td>{formatNumber(item.win_rate, 0)}%</td>
@@ -570,6 +610,7 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
           <div className="agent-list">
             {stats.by_agent.slice(0, 8).map((item) => (
               <div className="agent-row" key={item.agent}>
+                <ValorantThumbnail kind="agents" name={item.agent} />
                 <div className="agent-identity">
                   <strong>{item.agent}</strong>
                   <span>{item.role ?? "Unknown role"} · {item.games} games</span>
@@ -617,8 +658,18 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
               {stats.matches.slice(0, 15).map((match) => (
                 <tr key={match.match_id}>
                   <td>{formatDate(match.played_at)}</td>
-                  <td>{match.map_name ?? "Unknown"}</td>
-                  <td>{match.agent}</td>
+                  <td>
+                    <span className="valorant-item-identity">
+                      <ValorantThumbnail kind="maps" name={match.map_name ?? "Unknown"} />
+                      {match.map_name ?? "Unknown"}
+                    </span>
+                  </td>
+                  <td>
+                    <span className="valorant-item-identity">
+                      <ValorantThumbnail kind="agents" name={match.agent} />
+                      {match.agent}
+                    </span>
+                  </td>
                   <td>
                     <span className={`result-pill result-${match.result}`}>{match.result}</span>
                   </td>
