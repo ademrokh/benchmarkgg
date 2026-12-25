@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 
 export type GameKey = "valorant" | "league";
@@ -24,24 +25,40 @@ const GAME_OPTIONS: Array<{
   },
 ];
 
-export function GameLogo({ game }: { game: GameKey }) {
+function FallbackGameLogo({ game }: { game: GameKey }) {
   if (game === "valorant") {
     return (
-      <span className="game-logo game-logo-valorant" aria-hidden="true">
-        <svg viewBox="0 0 32 32" focusable="false">
-          <path d="M4.2 6.2h8.1l8.2 16.5V27L4.2 11.8V6.2Z" fill="currentColor" />
-          <path d="M27.8 6.2h-7.2l-4.9 9.9 4.8 5.7 7.3-10.4V6.2Z" fill="currentColor" opacity="0.86" />
-        </svg>
-      </span>
+      <svg viewBox="0 0 32 32" focusable="false">
+        <path d="M4.2 6.2h8.1l8.2 16.5V27L4.2 11.8V6.2Z" fill="currentColor" />
+        <path d="M27.8 6.2h-7.2l-4.9 9.9 4.8 5.7 7.3-10.4V6.2Z" fill="currentColor" opacity="0.86" />
+      </svg>
     );
   }
 
   return (
-    <span className="game-logo game-logo-league" aria-hidden="true">
-      <svg viewBox="0 0 32 32" focusable="false">
-        <path d="M6.6 4.8h7.2v15.1h11.6v7.3H6.6V4.8Z" fill="currentColor" />
-        <path d="M19.4 4.8h6v7.1h-6z" fill="currentColor" opacity="0.65" />
-      </svg>
+    <svg viewBox="0 0 32 32" focusable="false">
+      <path d="M6.6 4.8h7.2v15.1h11.6v7.3H6.6V4.8Z" fill="currentColor" />
+      <path d="M19.4 4.8h6v7.1h-6z" fill="currentColor" opacity="0.65" />
+    </svg>
+  );
+}
+
+export function GameLogo({ game }: { game: GameKey }) {
+  const [unavailableGame, setUnavailableGame] = useState<GameKey | null>(null);
+
+  return (
+    <span className={`game-logo game-logo-${game}`} aria-hidden="true">
+      {unavailableGame === game ? (
+        <FallbackGameLogo game={game} />
+      ) : (
+        <Image
+          src={`/game-logos/${game}.png`}
+          alt=""
+          width={24}
+          height={24}
+          onError={() => setUnavailableGame(game)}
+        />
+      )}
     </span>
   );
 }

@@ -101,3 +101,10 @@ Use PNG files named with the lowercase item name converted to a hyphenated slug,
 for example `agents/kay-o.png` and `maps/ascent.png`. The Valorant
 workspace uses these thumbnails in the agent pool and map/match tables. Missing
 files show an initial placeholder until the matching image is added.
+
+## Game switcher logos
+
+To replace the game switcher's built-in logos, add transparent PNGs named
+`valorant.png` and `league.png` to `public/game-logos/`. The logos are displayed
+at 24×24 px in the switcher; if a file is missing, the built-in vector logo is
+used.

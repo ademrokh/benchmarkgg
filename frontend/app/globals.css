@@ -1844,6 +1844,12 @@ input:focus-visible {
   height: 21px;
 }
 
+.game-logo img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
 .game-logo-valorant {
   background: #17131c;
   color: #ff4655;
