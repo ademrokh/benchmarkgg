@@ -172,6 +172,13 @@ class MapAggregate(BaseModel):
     kd_ratio: float
     adr: float | None
     rounds: int
+    attack_rounds_won: int
+    attack_rounds_played: int
+    attack_win_rate: float | None
+    defense_rounds_won: int
+    defense_rounds_played: int
+    defense_win_rate: float | None
+    side_games: int
 
 
 class RoleAggregate(BaseModel):

@@ -1,6 +1,6 @@
 # Valorant Data Source — HenrikDev for the Current MVP
 
-Last updated: 2026-12-17
+Last updated: 2026-12-25
 
 ## Current implementation
 
@@ -37,6 +37,7 @@ available for future ownership verification, but it is not used by the HenrikDev
   queue-specific sync stays scoped to that queue instead of silently retrying all queues.
 - Provider errors are classified; 403/429 stop immediately and return actionable API errors.
 - API responses and saved normalized match records identify `henrik` as the source.
+- HenrikDev v4 match details include each round's winning team and winning-team role. The map report derives the tracked player's attack/defense round records from these fields, and uses only matches whose round entries are complete; missing or partial round data is reported as unavailable.
 - Keep action IDs and API credentials server-side; never add them to frontend environment variables.
 
 ## Riot Valorant exclusion

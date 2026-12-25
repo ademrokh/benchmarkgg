@@ -94,14 +94,16 @@ class MultiQueueValorantProvider:
                 external_id=f"{queue}-match",
                 player_ref="player-puuid",
                 queue=queue,
+                map_name="Ascent",
                 played_at=datetime(2026, 1, 1 if queue == "competitive" else 3, tzinfo=UTC),
                 character="Jett",
+                team_id="Blue",
                 result="win",
                 kills=20,
                 deaths=10,
                 assists=5,
-                rounds=20,
-                won_rounds=13,
+                rounds=5 if queue == "competitive" else 20,
+                won_rounds=3 if queue == "competitive" else 13,
                 acs=210,
                 score=4200,
                 damage=3000,
@@ -109,6 +111,25 @@ class MultiQueueValorantProvider:
                 bodyshots=15,
                 legshots=3,
                 kast_rounds=16,
+                raw=(
+                    {
+                        "teams": [{"team_id": "Blue"}, {"team_id": "Red"}],
+                        "rounds": [
+                            {"id": 0, "winning_team": "Blue", "winning_team_role": "Attacker"},
+                            {"id": 1, "winning_team": "Red", "winning_team_role": "Attacker"},
+                            {"id": 2, "winning_team": "Red", "winning_team_role": "Defender"},
+                            {"id": 3, "winning_team": "Blue", "winning_team_role": "Defender"},
+                            {"id": 4, "winning_team": "Blue", "winning_team_role": "Attacker"},
+                        ],
+                    }
+                    if queue == "competitive"
+                    else {
+                        "teams": [{"team_id": "Blue"}, {"team_id": "Red"}],
+                        "rounds": [
+                            {"id": 0, "winning_team": "Blue", "winning_team_role": "Attacker"}
+                        ],
+                    }
+                ),
             )
             for queue in ("competitive", "unrated")
         ]
@@ -245,6 +266,18 @@ def test_valorant_stats_filter_each_stored_queue_independently() -> None:
                 assert response.json()["available_queues"] == ["competitive", "unrated"]
             assert all_queues.status_code == 200, all_queues.text
             assert all_queues.json()["summary"]["games"] == 2
+            map_stats = all_queues.json()["by_map"][0]
+            assert map_stats["attack_rounds_won"] == 2
+            assert map_stats["attack_rounds_played"] == 3
+            assert map_stats["attack_win_rate"] == 66.67
+            assert map_stats["defense_rounds_won"] == 1
+            assert map_stats["defense_rounds_played"] == 2
+            assert map_stats["defense_win_rate"] == 50.0
+            assert map_stats["side_games"] == 1
+            unrated_map_stats = unrated.json()["by_map"][0]
+            assert unrated_map_stats["attack_win_rate"] is None
+            assert unrated_map_stats["defense_win_rate"] is None
+            assert unrated_map_stats["side_games"] == 0
             date_filtered = client.get(
                 f"/valorant/accounts/{account_id}/stats",
                 params={"queue": "all", "start_date": "2026-01-02", "end_date": "2026-01-03"},

@@ -61,6 +61,13 @@ type MapAggregate = {
   acs: number | null;
   kd_ratio: number;
   adr: number | null;
+  attack_rounds_won: number;
+  attack_rounds_played: number;
+  attack_win_rate: number | null;
+  defense_rounds_won: number;
+  defense_rounds_played: number;
+  defense_win_rate: number | null;
+  side_games: number;
 };
 
 type MatchSummary = {
@@ -517,6 +524,9 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
                   <th>Games</th>
                   <th>W–L</th>
                   <th>Win %</th>
+                  <th>Attack W/R · %</th>
+                  <th>Defense W/R · %</th>
+                  <th>Side data</th>
                   <th>ACS</th>
                   <th>K/D</th>
                   <th>ADR</th>
@@ -529,6 +539,17 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
                     <td>{item.games}</td>
                     <td>{item.wins}–{item.losses}</td>
                     <td>{formatNumber(item.win_rate, 0)}%</td>
+                    <td>
+                      {item.attack_win_rate === null
+                        ? "—"
+                        : `${item.attack_rounds_won}/${item.attack_rounds_played} · ${formatNumber(item.attack_win_rate, 0)}%`}
+                    </td>
+                    <td>
+                      {item.defense_win_rate === null
+                        ? "—"
+                        : `${item.defense_rounds_won}/${item.defense_rounds_played} · ${formatNumber(item.defense_win_rate, 0)}%`}
+                    </td>
+                    <td>{item.side_games}/{item.games} matches</td>
                     <td>{formatNumber(item.acs, 0)}</td>
                     <td>{formatNumber(item.kd_ratio, 2)}</td>
                     <td>{formatNumber(item.adr, 0)}</td>

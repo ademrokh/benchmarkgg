@@ -92,7 +92,7 @@ alembic revision --autogenerate -m "describe the change"
 | `DELETE` | `/accounts/{accountId}` | Remove an owned linked account |
 | `GET` | `/valorant/rating-config` | Return the transparent Valorant rating configuration |
 | `POST` | `/valorant/accounts/{accountId}/sync` | Sync recent Valorant matches |
-| `GET` | `/valorant/accounts/{accountId}/stats` | Get Valorant stats and agent/map aggregates with `queue`, `agent`, `map`, `start_date`, and `end_date` filters |
+| `GET` | `/valorant/accounts/{accountId}/stats` | Get Valorant stats and agent/map aggregates, including attack/defense round win rates when round data is complete (`queue`, `agent`, `map`, `start_date`, `end_date` filters) |
 | `GET` | `/valorant/accounts/{accountId}/rating` | Get the explainable Valorant rating (`queue`, `start_date`, `end_date`) |
 | `GET` | `/valorant/accounts/{accountId}/weaknesses` | Get three deterministic, rating-based Valorant focus areas or an insufficient-data result (`queue`, `start_date`, `end_date`) |
 | `GET` | `/league/rating-config` | Return the transparent League of Legends rating configuration |

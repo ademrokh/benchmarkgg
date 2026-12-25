@@ -365,6 +365,20 @@ def aggregate_by_map(matches: list[NormalizedMatch]) -> list[MapAggregate]:
     output: list[MapAggregate] = []
     for map_name, group in groups.items():
         bucket = _bucket_metrics(group)
+        side_totals = {
+            "attack_rounds_won": 0,
+            "attack_rounds_played": 0,
+            "defense_rounds_won": 0,
+            "defense_rounds_played": 0,
+            "side_games": 0,
+        }
+        for match in group:
+            match_side_totals = _map_side_round_totals(match)
+            if match_side_totals is None:
+                continue
+            side_totals["side_games"] += 1
+            for key, value in match_side_totals.items():
+                side_totals[key] += value
         output.append(
             MapAggregate(
                 map_name=map_name,
@@ -376,9 +390,94 @@ def aggregate_by_map(matches: list[NormalizedMatch]) -> list[MapAggregate]:
                 kd_ratio=float(bucket["kd_ratio"]),
                 adr=float(bucket["adr"]) if bucket["adr"] is not None else None,
                 rounds=int(bucket["rounds"]),
+                attack_rounds_won=side_totals["attack_rounds_won"],
+                attack_rounds_played=side_totals["attack_rounds_played"],
+                attack_win_rate=(
+                    _pct(
+                        side_totals["attack_rounds_won"],
+                        side_totals["attack_rounds_played"],
+                    )
+                    if side_totals["attack_rounds_played"]
+                    else None
+                ),
+                defense_rounds_won=side_totals["defense_rounds_won"],
+                defense_rounds_played=side_totals["defense_rounds_played"],
+                defense_win_rate=(
+                    _pct(
+                        side_totals["defense_rounds_won"],
+                        side_totals["defense_rounds_played"],
+                    )
+                    if side_totals["defense_rounds_played"]
+                    else None
+                ),
+                side_games=side_totals["side_games"],
             )
         )
     return sorted(output, key=lambda item: (-item.games, item.map_name))
+
+
+def _map_side_round_totals(match: NormalizedMatch) -> dict[str, int] | None:
+    rounds = match.raw.get("rounds")
+    teams = match.raw.get("teams")
+    tracked_team = (match.team_id or "").strip().casefold()
+    if (
+        not isinstance(rounds, list)
+        or not rounds
+        or not isinstance(teams, list)
+        or not tracked_team
+        or match.rounds <= 0
+    ):
+        return None
+
+    team_ids = {
+        str(team.get("team_id") or "").strip().casefold()
+        for team in teams
+        if isinstance(team, dict) and team.get("team_id")
+    }
+    if len(team_ids) != 2 or tracked_team not in team_ids:
+        return None
+
+    totals = {
+        "attack_rounds_won": 0,
+        "attack_rounds_played": 0,
+        "defense_rounds_won": 0,
+        "defense_rounds_played": 0,
+    }
+    seen_round_ids: set[int] = set()
+    opposite_side = {"attacker": "defender", "defender": "attacker"}
+    for round_data in rounds:
+        if not isinstance(round_data, dict):
+            return None
+        round_id = round_data.get("id")
+        winning_team = str(round_data.get("winning_team") or "").strip().casefold()
+        winning_role = str(round_data.get("winning_team_role") or "").strip().casefold()
+        if (
+            isinstance(round_id, bool)
+            or not isinstance(round_id, int)
+            or round_id in seen_round_ids
+            or winning_team not in team_ids
+            or winning_role not in opposite_side
+        ):
+            return None
+        seen_round_ids.add(round_id)
+
+        tracked_team_won = winning_team == tracked_team
+        tracked_side = (
+            winning_role
+            if tracked_team_won
+            else opposite_side[winning_role]
+        )
+        side_key = "attack" if tracked_side == "attacker" else "defense"
+        totals[f"{side_key}_rounds_played"] += 1
+        if tracked_team_won:
+            totals[f"{side_key}_rounds_won"] += 1
+
+    if (
+        len(seen_round_ids) < match.rounds
+        or max(seen_round_ids) - min(seen_round_ids) + 1 != len(seen_round_ids)
+    ):
+        return None
+    return totals
 
 
 def aggregate_by_role(matches: list[NormalizedMatch]) -> list[RoleAggregate]:

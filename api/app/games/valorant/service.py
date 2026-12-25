@@ -90,6 +90,7 @@ def normalized_from_db(match: Match, participant: MatchParticipant) -> Normalize
             "role": participant.role,
             "team_id": participant.team,
             "result": participant.result,
+            "raw": match.raw_json if isinstance(match.raw_json, dict) else {},
         }
     )
     data.setdefault("played_at", match.played_at)
