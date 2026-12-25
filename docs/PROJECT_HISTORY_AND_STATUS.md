@@ -512,23 +512,23 @@ The live checks did not verify:
 
 ### Reliability and security
 
-- No explicit per-user sync rate limit is implemented.
-- Provider sync endpoints rely on authentication/caching and should receive stricter limits before public launch.
+- Sync endpoints have an in-memory per-user limit of five requests per minute; limiter state resets when the API process restarts.
 - Production email delivery is not configured.
 - Live CORS/cookie behavior across deployed frontend/API origins remains to be verified.
 - Docker, CI, and remote deployment remain live-verification items.
+- Browser end-to-end confirmation of the Valorant screenshot import and authenticated dashboards remains outstanding.
 
 ### Future stories
 
 The tracker records the following as not started or blocked:
 
-- Screenshot import and OCR/vision extraction.
-- Weakness detection.
 - Learning-resource recommendation.
 - Scoreboard AI analysis.
 - Organizations/invitations.
 - Events/availability.
 - VOD review.
+
+Screenshot import and deterministic rating-based weakness insights are implemented locally. Their authenticated browser review remains outstanding; deterministic weakness insights do not fulfill the separate planned LLM-advice story.
 
 ## 14. Current Project Status
 
@@ -545,7 +545,10 @@ The tracker records the following as not started or blocked:
 | League Riot provider | Implemented and live-verified |
 | League analytics/dashboard | Implemented and tested |
 | Explainable rating engine | Implemented; reference calibration pending |
-| Screenshot/AI/organization stories | Not started or blocked |
+| Valorant screenshot import | Implemented; authenticated browser confirmation pending |
+| Deterministic weakness insights | Implemented for both games; authenticated dashboard review pending |
+| Learning resources and scoreboard AI | Not started |
+| Organizations, events, and VOD | Blocked by backlog dependencies |
 
 ## 15. Primary Documentation
 

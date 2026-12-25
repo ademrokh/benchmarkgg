@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import statistics
 from collections import defaultdict
-from typing import Iterable
+from collections.abc import Iterable
+from datetime import date
 
 from app.games.valorant.schemas import (
     AgentAggregate,
@@ -75,11 +76,17 @@ def filter_matches(
     queue: str | None = None,
     agent: str | None = None,
     map_name: str | None = None,
+    start_date: date | None = None,
+    end_date: date | None = None,
 ) -> list[NormalizedMatch]:
     result = list(matches)
     if queue:
         normalized_queue = queue.strip().casefold()
         result = [m for m in result if m.queue.strip().casefold() == normalized_queue]
+    if start_date:
+        result = [m for m in result if m.played_at.date() >= start_date]
+    if end_date:
+        result = [m for m in result if m.played_at.date() <= end_date]
     if agent:
         result = [m for m in result if m.character.lower() == agent.lower()]
     if map_name:

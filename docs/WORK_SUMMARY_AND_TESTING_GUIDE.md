@@ -126,10 +126,10 @@ Not yet verified live: deployed Vercel/Neon environment, Docker Compose runtime,
 
 - The configured Riot development key can access Account-V1 and VAL-CONTENT-V1, but VAL-MATCH-V1 returns 403. Match-history sync remains gated until Riot approves Production API access and RSO for the product.
 - RSO sign-in, callback, secure token persistence/refresh/revocation, and PUUID ownership binding are not implemented. Riot ID entry alone does not establish ownership.
-- Valorant screenshot import supports in-game and Tracker.gg layouts, with browser review and confirmation still pending.
+- Valorant screenshot import supports in-game and Tracker.gg layouts, ranked and non-ranked examples, and API-side review/confirmation flows. Browser review and confirmation using a linked account remain pending.
 - Rating reference points are configured estimates; they should be recalibrated from stored benchmark data.
 - Sync endpoints use an in-memory per-user rate limit of five requests per minute; limiter state resets when the API process restarts.
-- Weakness detection (US-11) is implemented deterministically from saved rating categories for both games; it uses no LLM or external provider. Learning resources (US-12), scoreboard AI analysis (US-13), organizations/events/VOD (US-14–16), and shared League UI are not implemented yet.
+- Weakness detection (US-11) is implemented deterministically from saved rating categories for both games; it uses no LLM or external provider and does not fulfill the separate AI-advice acceptance criterion. Learning resources (US-12), scoreboard AI analysis (US-13), and organizations/events/VOD (US-14–16) are not implemented yet.
 - Frontend live browser flow with Neon Auth was not exercised in this environment; local API testing uses `AUTH_PROVIDER=legacy` cookies, while the frontend uses Neon Auth and requires `AUTH_PROVIDER=neon` on the API plus matching Neon configuration.
 
 ---

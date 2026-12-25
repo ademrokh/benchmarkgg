@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator
+from datetime import date
 from typing import Literal
 from uuid import uuid4
 
@@ -88,6 +89,14 @@ def _normalize_queue_filter(queue: str | None) -> str | None:
     if not normalized or normalized == "all":
         return None
     return normalized
+
+
+def _validate_date_range(start_date: date | None, end_date: date | None) -> None:
+    if start_date and end_date and start_date > end_date:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="start_date must be on or before end_date.",
+        )
 
 
 def _translate_provider_error(exc: Exception) -> HTTPException:
@@ -321,9 +330,12 @@ def account_stats(
     queue: str | None = Query(default="competitive", max_length=40),
     agent: str | None = Query(default=None, max_length=80),
     map_name: str | None = Query(default=None, alias="map", max_length=100),
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
     account: GameAccount = Depends(_valorant_account),
     db: Session = Depends(get_db),
 ) -> ValorantStatsResponse:
+    _validate_date_range(start_date, end_date)
     try:
         return get_valorant_stats(
             db,
@@ -331,6 +343,8 @@ def account_stats(
             queue=_normalize_queue_filter(queue),
             agent=agent,
             map_name=map_name,
+            start_date=start_date,
+            end_date=end_date,
         )
     except NoMatchDataError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
@@ -339,14 +353,19 @@ def account_stats(
 @router.get("/accounts/{account_id}/rating", response_model=ValorantRatingResponse)
 def account_rating(
     queue: str | None = Query(default="competitive", max_length=40),
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
     account: GameAccount = Depends(_valorant_account),
     db: Session = Depends(get_db),
 ) -> ValorantRatingResponse:
+    _validate_date_range(start_date, end_date)
     try:
         return get_valorant_rating(
             db,
             account,
             queue=_normalize_queue_filter(queue),
+            start_date=start_date,
+            end_date=end_date,
         )
     except NoMatchDataError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
@@ -355,11 +374,18 @@ def account_rating(
 @router.get("/accounts/{account_id}/weaknesses", response_model=WeaknessResponse)
 def account_weaknesses(
     queue: str | None = Query(default="competitive", max_length=40),
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
     account: GameAccount = Depends(_valorant_account),
     db: Session = Depends(get_db),
 ) -> WeaknessResponse:
+    _validate_date_range(start_date, end_date)
     normalized_queue = _normalize_queue_filter(queue)
     scope = f"valorant:{(normalized_queue or 'all').lower()}"
+    if start_date or end_date:
+        start_scope = start_date.isoformat() if start_date else ""
+        end_scope = end_date.isoformat() if end_date else ""
+        scope = f"{scope}:{start_scope}:{end_scope}"
     categories = get_persisted_rating_categories(
         db,
         account_id=account.id,
@@ -368,7 +394,13 @@ def account_weaknesses(
     )
     try:
         if categories is None:
-            rating = get_valorant_rating(db, account, queue=normalized_queue)
+            rating = get_valorant_rating(
+                db,
+                account,
+                queue=normalized_queue,
+                start_date=start_date,
+                end_date=end_date,
+            )
             categories = rating.categories
     except NoMatchDataError:
         categories = None

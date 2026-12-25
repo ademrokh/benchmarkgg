@@ -94,7 +94,7 @@ class MultiQueueValorantProvider:
                 external_id=f"{queue}-match",
                 player_ref="player-puuid",
                 queue=queue,
-                played_at=datetime(2026, 1, 1, tzinfo=UTC),
+                played_at=datetime(2026, 1, 1 if queue == "competitive" else 3, tzinfo=UTC),
                 character="Jett",
                 result="win",
                 kills=20,
@@ -245,6 +245,31 @@ def test_valorant_stats_filter_each_stored_queue_independently() -> None:
                 assert response.json()["available_queues"] == ["competitive", "unrated"]
             assert all_queues.status_code == 200, all_queues.text
             assert all_queues.json()["summary"]["games"] == 2
+            date_filtered = client.get(
+                f"/valorant/accounts/{account_id}/stats",
+                params={"queue": "all", "start_date": "2026-01-02", "end_date": "2026-01-03"},
+            )
+            assert date_filtered.status_code == 200, date_filtered.text
+            assert date_filtered.json()["summary"]["games"] == 1
+            assert {match["queue"] for match in date_filtered.json()["matches"]} == {"unrated"}
+            assert date_filtered.json()["filters"]["start_date"] == "2026-01-02"
+            date_rating = client.get(
+                f"/valorant/accounts/{account_id}/rating",
+                params={"queue": "all", "start_date": "2026-01-02", "end_date": "2026-01-03"},
+            )
+            assert date_rating.status_code == 200, date_rating.text
+            assert date_rating.json()["scope"] == "valorant:all:2026-01-02:2026-01-03"
+            date_weaknesses = client.get(
+                f"/valorant/accounts/{account_id}/weaknesses",
+                params={"queue": "all", "start_date": "2026-01-02", "end_date": "2026-01-03"},
+            )
+            assert date_weaknesses.status_code == 200, date_weaknesses.text
+            assert date_weaknesses.json()["scope"] == date_rating.json()["scope"]
+            invalid_range = client.get(
+                f"/valorant/accounts/{account_id}/stats",
+                params={"start_date": "2026-01-04", "end_date": "2026-01-02"},
+            )
+            assert invalid_range.status_code == 422
     finally:
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_valorant_provider, None)

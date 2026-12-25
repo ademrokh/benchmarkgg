@@ -241,6 +241,8 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
   const [queue, setQueue] = useState("all");
   const [agent, setAgent] = useState("");
   const [mapName, setMapName] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [stats, setStats] = useState<ValorantStats | null>(null);
   const [rating, setRating] = useState<ValorantRating | null>(null);
   const [weaknesses, setWeaknesses] = useState<WeaknessResponse | null>(null);
@@ -255,8 +257,12 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
     params.set("queue", queue);
     if (agent) params.set("agent", agent);
     if (mapName) params.set("map", mapName);
+    if (startDate) params.set("start_date", startDate);
+    if (endDate) params.set("end_date", endDate);
     const ratingParams = new URLSearchParams();
     ratingParams.set("queue", queue);
+    if (startDate) ratingParams.set("start_date", startDate);
+    if (endDate) ratingParams.set("end_date", endDate);
     const ratingRequest = apiFetch<ValorantRating>(
       `/valorant/accounts/${accountId}/rating?${ratingParams.toString()}`,
       { signal: controller.signal },
@@ -312,7 +318,7 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
       });
 
     return () => controller.abort();
-  }, [accountId, refreshKey, queue, agent, mapName]);
+  }, [accountId, refreshKey, queue, agent, mapName, startDate, endDate]);
 
   if (loading) return <p className="workspace-status">Loading Valorant analysis…</p>;
   if (error) {
@@ -379,6 +385,24 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
                 </option>
               ))}
             </select>
+          </label>
+          <label className="filter-field">
+            <span>FROM</span>
+            <input
+              type="date"
+              value={startDate}
+              max={endDate || undefined}
+              onChange={(event) => setStartDate(event.target.value)}
+            />
+          </label>
+          <label className="filter-field">
+            <span>TO</span>
+            <input
+              type="date"
+              value={endDate}
+              min={startDate || undefined}
+              onChange={(event) => setEndDate(event.target.value)}
+            />
           </label>
         </div>
       </div>

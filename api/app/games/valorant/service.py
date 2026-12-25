@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 
 from sqlalchemy import select
@@ -282,6 +282,8 @@ def get_valorant_stats(
     queue: str | None = "competitive",
     agent: str | None = None,
     map_name: str | None = None,
+    start_date: date | None = None,
+    end_date: date | None = None,
 ) -> ValorantStatsResponse:
     account_matches = load_account_matches(db, account.id)
     available_queues = sorted(
@@ -292,6 +294,8 @@ def get_valorant_stats(
         queue=queue,
         agent=agent,
         map_name=map_name,
+        start_date=start_date,
+        end_date=end_date,
     )
     if not matches:
         raise NoMatchDataError(NO_DATA_MESSAGE)
@@ -306,6 +310,8 @@ def get_valorant_stats(
             "queue": queue,
             "agent": agent,
             "map": map_name,
+            "start_date": start_date.isoformat() if start_date else None,
+            "end_date": end_date.isoformat() if end_date else None,
         },
         available_queues=available_queues,
         summary=summary,
@@ -321,8 +327,15 @@ def get_valorant_rating(
     account: GameAccount,
     *,
     queue: str | None = "competitive",
+    start_date: date | None = None,
+    end_date: date | None = None,
 ) -> ValorantRatingResponse:
-    matches = filter_matches(load_account_matches(db, account.id), queue=queue)
+    matches = filter_matches(
+        load_account_matches(db, account.id),
+        queue=queue,
+        start_date=start_date,
+        end_date=end_date,
+    )
     matches = [match for match in matches if match.provider.lower() != "screenshot"]
     if not matches:
         raise NoMatchDataError(
@@ -333,6 +346,10 @@ def get_valorant_rating(
     result = compute_rating(rating_metrics_from_summary(summary), VALORANT_RATING_CONFIG)
     _source, data_source_label = _source_details(matches)
     scope = f"valorant:{(queue or 'all').lower()}"
+    if start_date or end_date:
+        start_scope = start_date.isoformat() if start_date else ""
+        end_scope = end_date.isoformat() if end_date else ""
+        scope = f"{scope}:{start_scope}:{end_scope}"
     save_rating(db, account.id, scope, result)
     return ValorantRatingResponse(
         account_id=account.id,
