@@ -1,4 +1,9 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import BrandMark from "./components/brand-mark";
+import { auth } from "../lib/auth/server";
 
 const highlights = [
   {
@@ -20,10 +25,31 @@ const highlights = [
 
 export default function Home() {
   return (
+    <Suspense
+      fallback={
+        <main className="landing-page" aria-busy="true">
+          <p className="dashboard-status" role="status">Checking your session…</p>
+        </main>
+      }
+    >
+      <AuthenticatedHome />
+    </Suspense>
+  );
+}
+
+async function AuthenticatedHome() {
+  await connection();
+  const { data: session, error } = await auth.getSession();
+  if (error) {
+    throw new Error("Unable to verify the current sign-in session.", { cause: error });
+  }
+  if (session?.user) redirect("/dashboard");
+
+  return (
     <main className="landing-page">
       <header className="site-header">
         <Link className="wordmark" href="/" aria-label="Benchmark home">
-          <span className="wordmark-mark" aria-hidden="true">B</span>
+          <BrandMark />
           benchmark<span className="wordmark-dot">.gg</span>
         </Link>
         <nav className="header-actions" aria-label="Main navigation">
@@ -109,7 +135,7 @@ export default function Home() {
 
       <footer className="site-footer">
         <Link className="wordmark footer-wordmark" href="/">
-          <span className="wordmark-mark" aria-hidden="true">B</span>
+          <BrandMark />
           benchmark<span className="wordmark-dot">.gg</span>
         </Link>
         <p>Built for the next round.</p>

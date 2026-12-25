@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
+from difflib import SequenceMatcher
 from functools import lru_cache
 from io import BytesIO
 from threading import Lock
@@ -19,6 +21,8 @@ from app.games.valorant.schemas import (
 ScoreboardFormat = Literal["ingame", "tracker_gg"]
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_IMAGE_PIXELS = 20_000_000
+TRACKED_NAME_MATCH_THRESHOLD = 0.88
+TRACKED_NAME_MATCH_MARGIN = 0.05
 AGENT_NAMES = (
     "Astra",
     "Breach",
@@ -695,6 +699,50 @@ def scoreboard_validation_errors(data: ScoreboardConfirmation) -> list[str]:
     return errors
 
 
+def _normalize_player_match_text(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", value).casefold()
+    without_marks = "".join(character for character in decomposed if not unicodedata.combining(character))
+    return " ".join(without_marks.split())
+
+
+def _tracked_player_index(players: list[ScoreboardPlayerRow], account_identifier: str) -> int | None:
+    account_name, separator, account_tag = account_identifier.partition("#")
+    account_name = _normalize_player_match_text(account_name)
+    account_tag = _normalize_player_match_text(account_tag) if separator else ""
+    if not account_name:
+        return None
+
+    candidates: list[tuple[int, float, bool]] = []
+    for index, player in enumerate(players):
+        player_name, separator, player_tag = player.player_name.partition("#")
+        player_name = _normalize_player_match_text(player_name)
+        player_tag = _normalize_player_match_text(player_tag) if separator else ""
+        if not player_name or (account_tag and player_tag and player_tag != account_tag):
+            continue
+
+        score = SequenceMatcher(None, account_name, player_name, autojunk=False).ratio()
+        if score >= TRACKED_NAME_MATCH_THRESHOLD:
+            candidates.append((index, score, bool(account_tag and player_tag == account_tag)))
+
+    if not candidates:
+        return None
+
+    tagged_matches = [candidate for candidate in candidates if candidate[2]]
+    if tagged_matches:
+        candidates = tagged_matches
+
+    exact_matches = [candidate for candidate in candidates if candidate[1] == 1]
+    if len(exact_matches) == 1:
+        return exact_matches[0][0]
+    if len(exact_matches) > 1:
+        return None
+
+    candidates.sort(key=lambda candidate: candidate[1], reverse=True)
+    if len(candidates) > 1 and candidates[0][1] - candidates[1][1] < TRACKED_NAME_MATCH_MARGIN:
+        return None
+    return candidates[0][0]
+
+
 def extract_scoreboard(
     image: Image.Image,
     source_format: ScoreboardFormat,
@@ -711,14 +759,7 @@ def extract_scoreboard(
     players = players[:20]
 
     map_name, queue, played_at, rounds_a, rounds_b = _match_metadata(rows, image.width)
-    tracked_index = next(
-        (
-            index
-            for index, player in enumerate(players)
-            if player.player_name.split("#", maxsplit=1)[0].strip().casefold() == account_name.casefold()
-        ),
-        None,
-    )
+    tracked_index = _tracked_player_index(players, account_name)
 
     draft = ScoreboardExtractionResponse(
         source_format=source_format,

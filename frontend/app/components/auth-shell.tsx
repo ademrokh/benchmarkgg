@@ -1,4 +1,5 @@
 import Link from "next/link";
+import BrandMark from "./brand-mark";
 
 type AuthShellProps = {
   children: React.ReactNode;
@@ -13,7 +14,7 @@ export default function AuthShell({ children, mode }: AuthShellProps) {
     <main className="auth-page">
       <header className="auth-header">
         <Link className="wordmark" href="/" aria-label="Benchmark home">
-          <span className="wordmark-mark" aria-hidden="true">B</span>
+          <BrandMark />
           benchmark<span className="wordmark-dot">.gg</span>
         </Link>
         <Link className="auth-back-link" href="/">Back to home <span aria-hidden="true">↗</span></Link>

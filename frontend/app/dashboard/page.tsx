@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { authClient } from "../../lib/auth/client";
 import { apiBaseUrl, clearBearerToken, getBearerToken } from "../../lib/api";
 import GameSwitcher, { type GameKey } from "../components/game-switcher";
+import BrandMark from "../components/brand-mark";
 import LeagueWorkspace from "../components/league-workspace";
 import ValorantWorkspace from "../components/valorant-workspace";
 
@@ -135,7 +136,7 @@ export default function DashboardPage() {
     <main className="dashboard-page">
       <header className="site-header dashboard-header app-header">
         <Link className="wordmark" href="/">
-          <span className="wordmark-mark" aria-hidden="true">B</span>
+          <BrandMark />
           benchmark<span className="wordmark-dot">.gg</span>
         </Link>
         <div className="app-header-actions">

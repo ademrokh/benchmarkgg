@@ -178,7 +178,7 @@ async def extract_scoreboard_from_screenshot(
             _extract_uploaded_scoreboard,
             image_bytes,
             source_format,
-            account.game_name,
+            f"{account.game_name}#{account.tag_line}",
         )
     except InvalidScoreboardImage as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

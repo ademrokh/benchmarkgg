@@ -19,7 +19,7 @@ VALORANT_RATING_CONFIG = {
     "categories": {
         "mechanics": {
             "label": "Mechanics",
-            "weight": 0.30,
+            "weight": 0.25,
             "estimated": False,
             "description": "Aiming and duel output from headshot rate, ACS, and kill/death ratio.",
             "metrics": [
@@ -126,7 +126,7 @@ VALORANT_RATING_CONFIG = {
         },
         "consistency": {
             "label": "Consistency",
-            "weight": 0.20,
+            "weight": 0.25,
             "estimated": True,
             "description": (
                 "Estimated from variance of match ACS and KDA across the analysed matches."

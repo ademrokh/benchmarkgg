@@ -99,8 +99,14 @@ Drop authorized thumbnail files into:
 
 Use PNG files named with the lowercase item name converted to a hyphenated slug,
 for example `agents/kay-o.png` and `maps/ascent.png`. The Valorant
-workspace uses these thumbnails in the agent pool and map/match tables. Missing
+workspace uses these thumbnails in the agent pool and map/match tables. In the
+scoreboard import review, the custom agent picker shows these portraits so the
+player can select and visually verify an agent against the screenshot. Missing
 files show an initial placeholder until the matching image is added.
+
+## Brand logo
+
+The site wordmark uses the transparent PNG at `public/brand-logo.png`.
 
 ## Game switcher logos
 

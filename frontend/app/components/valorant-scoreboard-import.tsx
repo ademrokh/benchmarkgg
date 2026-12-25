@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import Image from "next/image";
+import { useEffect, useId, useRef, useState } from "react";
 import { apiFetch } from "../../lib/api";
 
 type ScoreboardPlayer = {
@@ -77,6 +78,45 @@ const playerFields: Record<ScoreboardDraft["source_format"], { key: keyof Scoreb
   ],
 };
 
+const agentThumbnails = [
+  { name: "Astra", slug: "astra" },
+  { name: "Breach", slug: "breach" },
+  { name: "Brimstone", slug: "brimstone" },
+  { name: "Chamber", slug: "chamber" },
+  { name: "Clove", slug: "clove" },
+  { name: "Cypher", slug: "cypher" },
+  { name: "Deadlock", slug: "deadlock" },
+  { name: "Fade", slug: "fade" },
+  { name: "Gekko", slug: "gekko" },
+  { name: "Harbor", slug: "harbor" },
+  { name: "Hush", slug: "hush" },
+  { name: "Iso", slug: "iso" },
+  { name: "Jett", slug: "jett" },
+  { name: "KAY/O", slug: "kay-o" },
+  { name: "Killjoy", slug: "killjoy" },
+  { name: "Miks", slug: "miks" },
+  { name: "Neon", slug: "neon" },
+  { name: "Omen", slug: "omen" },
+  { name: "Phoenix", slug: "phoenix" },
+  { name: "Raze", slug: "raze" },
+  { name: "Reyna", slug: "reyna" },
+  { name: "Sage", slug: "sage" },
+  { name: "Skye", slug: "skye" },
+  { name: "Sova", slug: "sova" },
+  { name: "Tejo", slug: "tejo" },
+  { name: "Veto", slug: "veto" },
+  { name: "Viper", slug: "viper" },
+  { name: "Vyse", slug: "vyse" },
+  { name: "Waylay", slug: "waylay" },
+  { name: "Yoru", slug: "yoru" },
+] as const;
+
+function getAgentThumbnail(agent: string | null) {
+  if (!agent) return null;
+  const slug = agent.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return agentThumbnails.find((thumbnail) => thumbnail.slug === slug) ?? null;
+}
+
 function localDateTime(value: string | null): string {
   if (!value) return "";
   const date = new Date(value);
@@ -86,22 +126,62 @@ function localDateTime(value: string | null): string {
 }
 
 export default function ValorantScoreboardImport({ accountId, onImported }: Props) {
+  const agentPickerId = useId();
+  const agentSearchRef = useRef<HTMLInputElement>(null);
+  const agentPickerTriggerRefs = useRef(new Map<number, HTMLButtonElement>());
   const fileInput = useRef<HTMLInputElement>(null);
   const [format, setFormat] = useState<"ingame" | "tracker_gg">("ingame");
   const [file, setFile] = useState<File | null>(null);
   const [draft, setDraft] = useState<ScoreboardDraft | null>(null);
+  const [agentPickerRow, setAgentPickerRow] = useState<number | null>(null);
+  const [agentSearch, setAgentSearch] = useState("");
   const [playedAt, setPlayedAt] = useState("");
   const [busy, setBusy] = useState(false);
   const [validated, setValidated] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const [message, setMessage] = useState("");
   const visiblePlayerFields = draft ? playerFields[draft.source_format] : playerFields.ingame;
+  const agentPickerPlayer =
+    agentPickerRow !== null && draft ? draft.players[agentPickerRow] ?? null : null;
+  const filteredAgentThumbnails = agentThumbnails.filter((thumbnail) =>
+    thumbnail.name.toLowerCase().includes(agentSearch.trim().toLowerCase()),
+  );
+
+  useEffect(() => {
+    if (agentPickerRow !== null) agentSearchRef.current?.focus();
+  }, [agentPickerRow]);
+
+  useEffect(() => {
+    const rowIndex = agentPickerRow;
+    if (rowIndex === null) return;
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        if (rowIndex !== null) agentPickerTriggerRefs.current.get(rowIndex)?.focus();
+        setAgentPickerRow(null);
+        setAgentSearch("");
+      }
+    }
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [agentPickerRow]);
 
   function updateDraft(update: (current: ScoreboardDraft) => ScoreboardDraft) {
     setDraft((current) => current && update(current));
     setValidated(false);
     setErrors([]);
     setMessage("");
+  }
+
+  function chooseAgent(index: number, agent: string | null) {
+    updateDraft((current) => ({
+      ...current,
+      players: current.players.map((player, row) => (row === index ? { ...player, agent } : player)),
+    }));
+    setAgentPickerRow(null);
+    setAgentSearch("");
+    agentPickerTriggerRefs.current.get(index)?.focus();
   }
 
   async function extract(event: React.FormEvent<HTMLFormElement>) {
@@ -126,6 +206,8 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
         { method: "POST", body },
       );
       setDraft(result);
+      setAgentPickerRow(null);
+      setAgentSearch("");
       setPlayedAt(localDateTime(result.played_at));
       setValidated(false);
       setErrors(result.validation_errors);
@@ -187,6 +269,8 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
       setFile(null);
       if (fileInput.current) fileInput.current.value = "";
       setDraft(null);
+      setAgentPickerRow(null);
+      setAgentSearch("");
       setPlayedAt("");
       setValidated(false);
       setMessage("Match table saved. The screenshot was discarded.");
@@ -235,6 +319,8 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
               onChange={(event) => {
                 setFile(event.target.files?.[0] ?? null);
                 setDraft(null);
+                setAgentPickerRow(null);
+                setAgentSearch("");
                 setErrors([]);
                 setMessage("");
               }}
@@ -339,7 +425,8 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
             </label>
           </div>
           <p className="scoreboard-table-hint">
-            Scroll horizontally to review the full table. Correct any unreadable values before validating.
+            Scroll horizontally to review the full table. Choose each agent by its local portrait and verify it
+            against the screenshot; correct any unreadable values before validating.
           </p>
           <div
             className="table-scroll scoreboard-table-scroll"
@@ -373,8 +460,10 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
                       const value = player[field.key];
                       const isTeam = field.key === "team";
                       const isName = field.key === "player_name";
+                      const isAgent = field.key === "agent";
+                      const agentThumbnail = isAgent ? getAgentThumbnail(player.agent) : null;
                       return (
-                        <td key={field.key}>
+                        <td key={field.key} className={isAgent ? "scoreboard-agent-cell" : undefined}>
                           {isTeam ? (
                             <select
                               aria-label={`Team for ${player.player_name || `player ${index + 1}`}`}
@@ -393,12 +482,54 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
                               <option value="team_a">Team A</option>
                               <option value="team_b">Team B</option>
                             </select>
+                          ) : isAgent ? (
+                            <button
+                              ref={(element) => {
+                                if (element) agentPickerTriggerRefs.current.set(index, element);
+                                else agentPickerTriggerRefs.current.delete(index);
+                              }}
+                              className="scoreboard-agent-trigger"
+                              type="button"
+                              aria-label={`Choose agent for ${player.player_name || `player ${index + 1}`}`}
+                              aria-expanded={agentPickerRow === index}
+                              aria-controls={agentPickerId}
+                              disabled={busy}
+                              onClick={() => {
+                                setAgentSearch("");
+                                setAgentPickerRow((current) => (current === index ? null : index));
+                              }}
+                            >
+                              {agentThumbnail ? (
+                                <Image
+                                  src={`/valorant/agents/${agentThumbnail.slug}.png`}
+                                  alt=""
+                                  className="scoreboard-agent-thumbnail"
+                                  width={34}
+                                  height={34}
+                                />
+                              ) : (
+                                <span className="scoreboard-agent-placeholder" aria-hidden="true">?</span>
+                              )}
+                              <span className="scoreboard-agent-trigger-name">
+                                {player.agent || "Choose agent"}
+                              </span>
+                              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                                <path
+                                  d="m3.5 6 4.5 4.5L12.5 6"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="1.8"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
+                              </svg>
+                            </button>
                           ) : (
                             <input
                               aria-label={`${field.label} for ${player.player_name || `player ${index + 1}`}`}
-                              type={isName || field.key === "agent" ? "text" : "number"}
-                              step={isName || field.key === "agent" ? undefined : "any"}
-                              min={isName || field.key === "agent" ? undefined : 0}
+                              type={isName ? "text" : "number"}
+                              step={isName ? undefined : "any"}
+                              min={isName ? undefined : 0}
                               max={
                                 ["headshot_pct", "kast_pct"].includes(field.key)
                                   ? 100
@@ -413,8 +544,6 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
                                     const updated = { ...item };
                                     if (field.key === "player_name") {
                                       updated.player_name = event.target.value;
-                                    } else if (field.key === "agent") {
-                                      updated.agent = event.target.value || null;
                                     } else {
                                       const number = event.target.value === "" ? null : Number(event.target.value);
                                       switch (field.key) {
@@ -476,7 +605,7 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
                         className="text-button danger-button"
                         type="button"
                         disabled={busy}
-                        onClick={() =>
+                        onClick={() => {
                           updateDraft((current) => ({
                             ...current,
                             players: current.players.filter((_, row) => row !== index),
@@ -487,8 +616,10 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
                                     current.tracked_player_index > index
                                   ? current.tracked_player_index - 1
                                   : current.tracked_player_index,
-                          }))
-                        }
+                          }));
+                          setAgentPickerRow(null);
+                          setAgentSearch("");
+                        }}
                       >
                         Remove
                       </button>
@@ -498,12 +629,83 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
               </tbody>
             </table>
           </div>
+          {agentPickerRow !== null && agentPickerPlayer && (
+            <section
+              className="scoreboard-agent-picker"
+              id={agentPickerId}
+              aria-labelledby={`${agentPickerId}-title`}
+            >
+              <div className="scoreboard-agent-picker-heading">
+                <div>
+                  <p className="scoreboard-agent-picker-kicker">AGENT SELECTION</p>
+                  <h4 id={`${agentPickerId}-title`}>
+                    Choose for {agentPickerPlayer.player_name || `Player ${agentPickerRow + 1}`}
+                  </h4>
+                  <p>Compare the local portraits with the uploaded scoreboard.</p>
+                </div>
+                <button
+                  className="text-button"
+                  type="button"
+                  onClick={() => {
+                    if (agentPickerRow !== null) {
+                      agentPickerTriggerRefs.current.get(agentPickerRow)?.focus();
+                    }
+                    setAgentPickerRow(null);
+                    setAgentSearch("");
+                  }}
+                >
+                  Close
+                </button>
+              </div>
+              <label className="scoreboard-agent-search">
+                <span>Find an agent</span>
+                <input
+                  ref={agentSearchRef}
+                  type="search"
+                  value={agentSearch}
+                  onChange={(event) => setAgentSearch(event.target.value)}
+                  placeholder="Search agents"
+                />
+              </label>
+              <div className="scoreboard-agent-picker-grid">
+                <button
+                  className={`scoreboard-agent-choice scoreboard-agent-choice--empty${agentPickerPlayer.agent ? "" : " selected"}`}
+                  type="button"
+                  aria-pressed={!agentPickerPlayer.agent}
+                  onClick={() => chooseAgent(agentPickerRow, null)}
+                >
+                  <span className="scoreboard-agent-placeholder" aria-hidden="true">?</span>
+                  <span>Unknown / unassigned</span>
+                </button>
+                {filteredAgentThumbnails.map((thumbnail) => (
+                  <button
+                    className={`scoreboard-agent-choice${agentPickerPlayer.agent === thumbnail.name ? " selected" : ""}`}
+                    key={thumbnail.slug}
+                    type="button"
+                    aria-pressed={agentPickerPlayer.agent === thumbnail.name}
+                    onClick={() => chooseAgent(agentPickerRow, thumbnail.name)}
+                  >
+                    <Image
+                      src={`/valorant/agents/${thumbnail.slug}.png`}
+                      alt=""
+                      width={42}
+                      height={42}
+                    />
+                    <span>{thumbnail.name}</span>
+                  </button>
+                ))}
+                {filteredAgentThumbnails.length === 0 && (
+                  <p className="scoreboard-agent-empty">No matching agents.</p>
+                )}
+              </div>
+            </section>
+          )}
           <div className="scoreboard-actions">
             <button
               className="text-button"
               type="button"
               disabled={busy || draft.players.length >= 20}
-              onClick={() =>
+              onClick={() => {
                 updateDraft((current) => ({
                   ...current,
                   players: [
@@ -531,8 +733,10 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
                       multi_kills: null,
                     },
                   ],
-                }))
-              }
+                }));
+                setAgentPickerRow(null);
+                setAgentSearch("");
+              }}
             >
               Add player row
             </button>
@@ -554,6 +758,8 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
               onClick={() => {
                 setDraft(null);
                 setFile(null);
+                setAgentPickerRow(null);
+                setAgentSearch("");
                 if (fileInput.current) fileInput.current.value = "";
                 setPlayedAt("");
                 setErrors([]);

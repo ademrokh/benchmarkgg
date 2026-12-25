@@ -163,6 +163,69 @@ def test_extracts_both_supported_scoreboard_formats(
     assert not result.validation_errors
 
 
+def test_selects_a_unique_close_match_for_ocr_confusion() -> None:
+    from PIL import Image
+
+    words = [
+        word("fl1ckN", int(item.x), int(item.y)) if item.text == "Player0" else item
+        for item in ingame_words()
+    ]
+
+    result = extract_scoreboard(
+        Image.new("RGB", (1000, 700)),
+        "ingame",
+        FakeReader(words),
+        "f1ckN#zen",
+    )
+
+    assert result.tracked_player_index == 0
+
+
+def test_tracker_tag_disambiguates_a_close_player_name() -> None:
+    from PIL import Image
+
+    words = [
+        word("f1ckN#other", int(item.x), int(item.y))
+        if item.text == "Player0"
+        else word("fl1ckN#zen", int(item.x), int(item.y))
+        if item.text == "Player1"
+        else item
+        for item in tracker_words()
+    ]
+
+    result = extract_scoreboard(
+        Image.new("RGB", (1000, 700)),
+        "tracker_gg",
+        FakeReader(words),
+        "f1ckN#zen",
+    )
+
+    assert result.tracked_player_index == 1
+
+
+def test_ambiguous_close_player_names_require_manual_selection() -> None:
+    from PIL import Image
+
+    words = [
+        word("fl1ckN", int(item.x), int(item.y))
+        if item.text == "Player0"
+        else word("f1ckN_", int(item.x), int(item.y))
+        if item.text == "Player1"
+        else item
+        for item in ingame_words()
+    ]
+
+    result = extract_scoreboard(
+        Image.new("RGB", (1000, 700)),
+        "ingame",
+        FakeReader(words),
+        "f1ckN",
+    )
+
+    assert result.tracked_player_index is None
+    assert "tracked_player_index: choose your row from the scoreboard." in result.validation_errors
+
+
 def test_tracker_metrics_remain_distinct_and_available() -> None:
     match = NormalizedMatch.model_validate(
         {
