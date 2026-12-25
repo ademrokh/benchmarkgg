@@ -7,6 +7,12 @@ on:
 permissions:
   contents: read
 
+# Checkout creates a fresh repository, which must use the same object format as this repo.
+env:
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultObjectFormat
+  GIT_CONFIG_VALUE_0: sha256
+
 jobs:
   api:
     runs-on: ubuntu-latest
