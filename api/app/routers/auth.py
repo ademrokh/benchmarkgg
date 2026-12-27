@@ -3,7 +3,8 @@ from datetime import datetime, timezone
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import (
@@ -27,7 +28,16 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.models import RefreshSession, User
+from app.models import (
+    DeletedNeonIdentity,
+    GameAccount,
+    Match,
+    MatchParticipant,
+    MetricSnapshot,
+    Rating,
+    RefreshSession,
+    User,
+)
 from app.schemas import LoginRequest, MessageResponse, RegisterRequest, UserResponse
 from app.services.rate_limit import limiter
 
@@ -177,6 +187,86 @@ def logout(
 @router.get("/me", response_model=UserResponse)
 def me(user: User = Depends(get_current_user)) -> User:
     return user
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+def delete_me(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    try:
+        account_ids = list(db.scalars(select(GameAccount.id).where(GameAccount.user_id == user.id)).all())
+        if account_ids:
+            participant_rows = list(
+                db.execute(
+                    select(MatchParticipant.id, MatchParticipant.match_id).where(
+                        MatchParticipant.game_account_id.in_(account_ids)
+                    )
+                )
+            )
+            participant_ids = [participant_id for participant_id, _ in participant_rows]
+            match_ids = {match_id for _, match_id in participant_rows}
+            screenshot_match_ids = set(
+                db.scalars(
+                    select(Match.id).where(
+                        Match.id.in_(match_ids),
+                        Match.source == "screenshot",
+                    )
+                ).all()
+            )
+
+            if screenshot_match_ids:
+                screenshot_participant_ids = select(MatchParticipant.id).where(
+                    MatchParticipant.match_id.in_(screenshot_match_ids)
+                )
+                db.execute(
+                    delete(MetricSnapshot).where(
+                        MetricSnapshot.participant_id.in_(screenshot_participant_ids)
+                    )
+                )
+                db.execute(
+                    delete(MatchParticipant).where(
+                        MatchParticipant.match_id.in_(screenshot_match_ids)
+                    )
+                )
+                db.execute(delete(Match).where(Match.id.in_(screenshot_match_ids)))
+
+            if participant_ids:
+                db.execute(
+                    delete(MetricSnapshot).where(
+                        MetricSnapshot.participant_id.in_(participant_ids)
+                    )
+                )
+                db.execute(delete(MatchParticipant).where(MatchParticipant.id.in_(participant_ids)))
+
+            provider_match_ids = match_ids - screenshot_match_ids
+            if provider_match_ids:
+                remaining_participant = select(MatchParticipant.id).where(
+                    MatchParticipant.match_id == Match.id
+                ).exists()
+                orphan_match_ids = db.scalars(
+                    select(Match.id).where(
+                        Match.id.in_(provider_match_ids),
+                        ~remaining_participant,
+                    )
+                ).all()
+                if orphan_match_ids:
+                    db.execute(delete(Match).where(Match.id.in_(orphan_match_ids)))
+
+            db.execute(delete(Rating).where(Rating.game_account_id.in_(account_ids)))
+            db.execute(delete(GameAccount).where(GameAccount.id.in_(account_ids)))
+
+        db.execute(delete(RefreshSession).where(RefreshSession.user_id == user.id))
+        subject_hash = getattr(getattr(request, "state", None), "neon_subject_hash", None)
+        if subject_hash is not None:
+            db.add(DeletedNeonIdentity(subject_hash=subject_hash))
+        db.delete(user)
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/verify-email", response_model=MessageResponse)

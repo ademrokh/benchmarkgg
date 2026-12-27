@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from functools import lru_cache
+from hashlib import sha256
 
 import httpx
 import jwt
@@ -15,7 +16,7 @@ from app.core.config import (
     NEON_AUTH_JWKS_URL,
 )
 from app.core.database import get_db
-from app.models import User
+from app.models import DeletedNeonIdentity, User
 from app.schemas import Role
 
 
@@ -60,6 +61,13 @@ def get_neon_current_user(request: Request, db: Session) -> User:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated.") from exc
 
     neon_user_id = str(claims["sub"])
+    subject_hash = sha256(neon_user_id.encode("utf-8")).hexdigest()
+    request_state = getattr(request, "state", None)
+    if request_state is not None:
+        request_state.neon_subject_hash = subject_hash
+    if db.get(DeletedNeonIdentity, subject_hash) is not None:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="This account has been deleted.")
+
     email = str(claims.get("email", "")).lower()
     claim_role = str(claims.get("role", "casual")).lower()
     role = claim_role if claim_role in {Role.PRO.value, Role.COACH.value, Role.ORG.value} else Role.CASUAL.value

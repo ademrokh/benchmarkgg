@@ -1,5 +1,7 @@
 from base64 import urlsafe_b64encode
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+from types import SimpleNamespace
 from uuid import uuid4
 
 import jwt
@@ -183,3 +185,68 @@ def test_neon_bearer_token_requires_authorization_header(monkeypatch) -> None:
             assert exc.status_code == 401
 
     Base.metadata.drop_all(bind=engine)
+
+
+def test_deleted_neon_identity_cannot_be_materialized_again(monkeypatch) -> None:
+    from app.models import DeletedNeonIdentity, User
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
+    SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+    token, jwks, user_id = create_neon_token()
+    subject_hash = sha256(user_id.encode("utf-8")).hexdigest()
+    monkeypatch.setattr(deps, "AUTH_PROVIDER", "neon")
+    monkeypatch.setattr(deps, "get_neon_jwks", lambda: jwks)
+
+    with SessionLocal() as db:
+        db.add(DeletedNeonIdentity(subject_hash=subject_hash))
+        db.commit()
+
+        class Request:
+            headers = {"Authorization": f"Bearer {token}"}
+            state = SimpleNamespace()
+
+        try:
+            deps.get_neon_current_user(Request(), db)
+            raise AssertionError("A deleted Neon identity unexpectedly resolved to an application user")
+        except HTTPException as exc:
+            assert exc.status_code == 410
+        assert db.get(User, user_id) is None
+
+    Base.metadata.drop_all(bind=engine)
+
+
+def test_deleting_neon_user_records_identity_tombstone(monkeypatch) -> None:
+    from app.core.database import get_db
+    from app.main import app
+    from app.models import DeletedNeonIdentity
+
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+    token, jwks, user_id = create_neon_token()
+    subject_hash = sha256(user_id.encode("utf-8")).hexdigest()
+    monkeypatch.setattr(deps, "AUTH_PROVIDER", "neon")
+    monkeypatch.setattr(deps, "get_neon_jwks", lambda: jwks)
+
+    def override_get_db():
+        with SessionLocal() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(app) as client:
+            headers = {"Authorization": f"Bearer {token}"}
+            deleted = client.delete("/auth/me", headers=headers)
+            assert deleted.status_code == 204
+            assert client.get("/auth/me", headers=headers).status_code == 410
+
+        with SessionLocal() as db:
+            assert db.get(DeletedNeonIdentity, subject_hash) is not None
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        Base.metadata.drop_all(bind=engine)

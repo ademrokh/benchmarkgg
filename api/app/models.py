@@ -41,6 +41,17 @@ class RefreshSession(Base):
     user: Mapped[User] = relationship(back_populates="refresh_sessions")
 
 
+class DeletedNeonIdentity(Base):
+    __tablename__ = "deleted_neon_identities"
+
+    subject_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    deleted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
 class GameAccount(Base):
     __tablename__ = "game_accounts"
     __table_args__ = (

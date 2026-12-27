@@ -2027,6 +2027,48 @@ input:focus-visible {
   margin-bottom: 12px;
 }
 
+.account-controls {
+  max-width: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+  margin: 18px 0 42px;
+  padding: 24px 30px;
+}
+
+.account-controls-copy {
+  max-width: 670px;
+}
+
+.account-controls-copy h2 {
+  margin: 9px 0;
+  font-size: 20px;
+}
+
+.account-controls-copy > p:last-child {
+  margin: 0;
+  color: var(--black);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.account-controls-actions {
+  display: grid;
+  justify-items: end;
+  gap: 12px;
+}
+
+.account-controls-actions .form-error {
+  max-width: 400px;
+}
+
+.account-delete-button {
+  background: #8f2231;
+  color: var(--white);
+  white-space: nowrap;
+}
+
 /* League of Legends workspace */
 .league-report {
   display: grid;
@@ -2703,6 +2745,17 @@ input:focus-visible {
 
   .dashboard-profile-card {
     padding: 25px 21px;
+  }
+
+  .account-controls {
+    align-items: flex-start;
+    flex-direction: column;
+    padding: 22px 21px;
+  }
+
+  .account-controls-actions {
+    width: 100%;
+    justify-items: stretch;
   }
 
   .summoner-strip {

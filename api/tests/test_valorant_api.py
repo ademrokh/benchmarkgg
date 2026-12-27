@@ -568,7 +568,7 @@ def test_valorant_sync_stats_and_rating_endpoints() -> None:
             config = client.get("/valorant/rating-config")
             assert config.status_code == 200
             assert config.json()["game"] == "valorant"
-            assert config.json()["categories"]["mechanics"]["weight"] == 0.30
+            assert config.json()["categories"]["mechanics"]["weight"] == 0.25
 
             deleted = client.delete(f"/accounts/{account_id}")
             assert deleted.status_code == 204

@@ -34,6 +34,9 @@ export default function DashboardPage() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [error, setError] = useState("");
+  const [deleteError, setDeleteError] = useState("");
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [applicationDataDeleted, setApplicationDataDeleted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [game, setGame] = useState<GameKey>("valorant");
 
@@ -114,6 +117,54 @@ export default function DashboardPage() {
     }
   }
 
+  async function deleteAccount() {
+    if (!window.confirm("Permanently delete your Benchmark.gg profile and all linked game data?")) return;
+
+    setDeletingAccount(true);
+    setDeleteError("");
+    try {
+      const bearerToken = await getBearerToken();
+      if (!bearerToken) throw new Error("Your session expired. Log in again before deleting your account.");
+
+      if (!applicationDataDeleted) {
+        const response = await fetch(`${apiBaseUrl}/auth/me`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${bearerToken}` },
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (response.status !== 204 && response.status !== 410) {
+          let message = `Could not delete your Benchmark.gg data (HTTP ${response.status}).`;
+          try {
+            const body = (await response.json()) as { detail?: unknown };
+            if (typeof body.detail === "string") message = body.detail;
+          } catch {
+            message = `Could not delete your Benchmark.gg data (HTTP ${response.status}; invalid error response).`;
+          }
+          throw new Error(message);
+        }
+        setApplicationDataDeleted(true);
+      }
+
+      const deletion = await authClient.deleteUser({});
+      if (deletion.error) {
+        throw new Error(
+          `Your Benchmark.gg data was deleted, but the sign-in account could not be deleted: ${deletion.error.message}`,
+        );
+      }
+
+      await authClient.signOut();
+      clearBearerToken();
+      router.replace("/login");
+    } catch (caughtError) {
+      setDeleteError(
+        caughtError instanceof Error ? caughtError.message : "Could not complete account deletion.",
+      );
+    } finally {
+      setDeletingAccount(false);
+    }
+  }
+
   if (loading) {
     return <main className="dashboard-page"><p className="dashboard-status">Loading your profile…</p></main>;
   }
@@ -164,6 +215,28 @@ export default function DashboardPage() {
             <div><dt>EMAIL STATUS</dt><dd>{user.emailVerified ? "Verified" : "Verification required"}</dd></div>
           </dl>
           {error && <p className="form-error" role="alert">{error}</p>}
+        </div>
+      </section>
+
+      <section className="dashboard-card account-controls" aria-labelledby="account-controls-heading">
+        <div className="account-controls-copy">
+          <p className="panel-kicker">PRIVACY &amp; ACCOUNT</p>
+          <h2 id="account-controls-heading">Your profile is private</h2>
+          <p>
+            Only you can access your Benchmark.gg profile. Organization sharing is unavailable until
+            organization features exist.
+          </p>
+        </div>
+        <div className="account-controls-actions">
+          {deleteError && <p className="form-error" role="alert">{deleteError}</p>}
+          <button
+            className="button account-delete-button"
+            type="button"
+            disabled={deletingAccount}
+            onClick={() => void deleteAccount()}
+          >
+            {deletingAccount ? "Deleting account…" : "Delete account"}
+          </button>
         </div>
       </section>
 
