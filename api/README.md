@@ -38,6 +38,7 @@ Configure the service through `api/.env`:
 | `NEON_AUTH_JWKS_URL` | `<NEON_AUTH_BASE_URL>/.well-known/jwks.json` | Optional explicit JWKS endpoint override |
 | `HENRIK_API_KEY` | unset | Server-side API key for live Valorant profile and match data |
 | `RIOT_API_KEY` | unset | Server-side API key for League of Legends data |
+| `YOUTUBE_API_KEY` | unset | Server-side YouTube Data API key for approved-channel learning resources |
 
 Set `JWT_SECRET_KEY` to a unique random value of at least 32 characters for legacy authentication. Production
 requires `ENVIRONMENT=production`, `COOKIE_SECURE=true`, and `COOKIE_SAMESITE=none`.
@@ -100,6 +101,7 @@ alembic revision --autogenerate -m "describe the change"
 | `GET` | `/league/accounts/{accountId}/stats` | Get League summary, champions, roles, lane matchups, insights, and matches (`queue`, `role`, `champion` filters) |
 | `GET` | `/league/accounts/{accountId}/rating` | Get the explainable League rating for a queue scope |
 | `GET` | `/league/accounts/{accountId}/weaknesses` | Get three deterministic, rating-based League focus areas or an insufficient-data result (`queue`) |
+| `GET` | `/learning-resources/{game}/accounts/{accountId}` | Get up to three YouTube videos per weakness from approved channels (`scope`) |
 
 Registration and login are limited to five requests per minute per client IP.
 
@@ -108,6 +110,14 @@ VALORANT is restricted to the HenrikDev adapter (`VALORANT_PROVIDER=henrik`). Se
 League uses Riot's API; set server-side `RIOT_API_KEY` in `api/.env`. Never expose provider credentials
 through `NEXT_PUBLIC_*` variables or return them in API responses. League analytics and endpoint
 details are documented in [docs/league-data-source.md](../docs/league-data-source.md).
+Learning resources require the YouTube Data API to be enabled for the server-side `YOUTUBE_API_KEY`.
+Search results are restricted to the configured channel allow-list and cached for 24 hours; channel IDs
+are cached for 30 days. Each video search consumes YouTube Data API quota, so set an appropriate quota
+limit for the project. Searches try category-specific terms first, then terms for the lowest-scoring
+rating metrics when needed; each channel search can return up to 50 candidates, with three selected per
+weakness. The current allow-list is Valorant: `@OD26`, `@OD26Coaching`, `@Woohoojin`,
+`@trickvalcoach`, `@CoachKonpeki`, and `@skillcappedvalorant`; League of Legends: `@skillcapped`,
+`@AloisNL`, `@CoachCurtis`, and `@Virkayu`.
 
 After configuring `api/.env`, start the API from this directory:
 

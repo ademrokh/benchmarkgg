@@ -59,6 +59,7 @@ Edit `api/.env` before starting the API:
 - For live Valorant match data, set `HENRIK_API_KEY`.
 - For League data, set `RIOT_API_KEY`. Riot match-history access requires the
   appropriate Riot approval and player opt-in.
+- For weakness-based learning videos, set `YOUTUBE_API_KEY` in `api/.env`.
 - For API-only legacy authentication, keep `AUTH_PROVIDER=legacy` and set a
   unique `JWT_SECRET_KEY` of at least 32 characters.
 

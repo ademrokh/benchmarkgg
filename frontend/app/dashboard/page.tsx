@@ -184,63 +184,67 @@ export default function DashboardPage() {
   const avatarLetter = user.email.trim().slice(0, 1).toUpperCase() || "B";
 
   return (
-    <main className="dashboard-page">
+    <>
       <header className="site-header dashboard-header app-header">
-        <Link className="wordmark" href="/">
-          <BrandMark />
-          benchmark<span className="wordmark-dot">.gg</span>
-        </Link>
-        <div className="app-header-actions">
-          <GameSwitcher game={game} onChange={selectGame} />
-          <div className="header-user" title={user.email}>
-            <span className="header-avatar" aria-hidden="true">{avatarLetter}</span>
-            <span className="header-email">{user.email}</span>
+        <div className="app-header-inner">
+          <Link className="wordmark" href="/">
+            <BrandMark />
+            benchmark<span className="wordmark-dot">.gg</span>
+          </Link>
+          <div className="app-header-actions">
+            <GameSwitcher game={game} onChange={selectGame} />
+            <div className="header-user" title={user.email}>
+              <span className="header-avatar" aria-hidden="true">{avatarLetter}</span>
+              <span className="header-email">{user.email}</span>
+            </div>
+            <button className="text-button logout-button" onClick={logOut} type="button">
+              Log out <span aria-hidden="true">↗</span>
+            </button>
           </div>
-          <button className="text-button logout-button" onClick={logOut} type="button">
-            Log out <span aria-hidden="true">↗</span>
-          </button>
         </div>
       </header>
 
-      <section className="dashboard-card dashboard-profile-card">
-        <div className="dashboard-profile-copy">
-          <p className="eyebrow"><span className="status-dot" /> {copy.eyebrow}</p>
-          <h1>You’re in. Let’s get to work.</h1>
-          <p className="dashboard-intro">{copy.intro}</p>
-        </div>
-        <div className="dashboard-profile-meta">
-          <dl className="profile-details">
-            <div><dt>EMAIL</dt><dd>{user.email}</dd></div>
-            <div><dt>ACCOUNT TYPE</dt><dd>{user.role ?? "Neon Auth account"}</dd></div>
-            <div><dt>EMAIL STATUS</dt><dd>{user.emailVerified ? "Verified" : "Verification required"}</dd></div>
-          </dl>
-          {error && <p className="form-error" role="alert">{error}</p>}
-        </div>
-      </section>
+      <main className="dashboard-page">
+        <section className="dashboard-card dashboard-profile-card">
+          <div className="dashboard-profile-copy">
+            <p className="eyebrow"><span className="status-dot" /> {copy.eyebrow}</p>
+            <h1>You’re in. Let’s get to work.</h1>
+            <p className="dashboard-intro">{copy.intro}</p>
+          </div>
+          <div className="dashboard-profile-meta">
+            <dl className="profile-details">
+              <div><dt>EMAIL</dt><dd>{user.email}</dd></div>
+              <div><dt>ACCOUNT TYPE</dt><dd>{user.role ?? "Neon Auth account"}</dd></div>
+              <div><dt>EMAIL STATUS</dt><dd>{user.emailVerified ? "Verified" : "Verification required"}</dd></div>
+            </dl>
+            {error && <p className="form-error" role="alert">{error}</p>}
+          </div>
+        </section>
 
-      <section className="dashboard-card account-controls" aria-labelledby="account-controls-heading">
-        <div className="account-controls-copy">
-          <p className="panel-kicker">PRIVACY &amp; ACCOUNT</p>
-          <h2 id="account-controls-heading">Your profile is private</h2>
-          <p>
-            Only you can access your Benchmark.gg profile. Organization sharing is unavailable until
-            organization features exist.
-          </p>
-        </div>
-        <div className="account-controls-actions">
-          {deleteError && <p className="form-error" role="alert">{deleteError}</p>}
-          <button
-            className="button account-delete-button"
-            type="button"
-            disabled={deletingAccount}
-            onClick={() => void deleteAccount()}
-          >
-            {deletingAccount ? "Deleting account…" : "Delete account"}
-          </button>
-        </div>
-      </section>
+        <section className="dashboard-card account-controls" aria-labelledby="account-controls-heading">
+          <div className="account-controls-copy">
+            <p className="panel-kicker">PRIVACY &amp; ACCOUNT</p>
+            <h2 id="account-controls-heading">Your profile is private</h2>
+            <p>
+              Only you can access your Benchmark.gg profile. Organization sharing is unavailable until
+              organization features exist.
+            </p>
+          </div>
+          <div className="account-controls-actions">
+            {deleteError && <p className="form-error" role="alert">{deleteError}</p>}
+            <button
+              className="button account-delete-button"
+              type="button"
+              disabled={deletingAccount}
+              onClick={() => void deleteAccount()}
+            >
+              {deletingAccount ? "Deleting account…" : "Delete account"}
+            </button>
+          </div>
+        </section>
 
-      {game === "league" ? <LeagueWorkspace /> : <ValorantWorkspace />}
-    </main>
+        {game === "league" ? <LeagueWorkspace /> : <ValorantWorkspace />}
+      </main>
+    </>
   );
 }

@@ -1,3 +1,8 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { apiFetch } from "../../lib/api";
+
 type WeaknessMetric = {
   key: string;
   label: string;
@@ -25,6 +30,40 @@ export type WeaknessResponse = {
   message: string | null;
 };
 
+type LearningVideo = {
+  video_id: string;
+  title: string;
+  description: string;
+  channel_title: string;
+  channel_handle: string;
+  url: string;
+  thumbnail_url: string | null;
+  published_at: string | null;
+};
+
+type LearningResourceArea = {
+  key: string;
+  label: string;
+  score: number;
+  videos: LearningVideo[];
+};
+
+type LearningResourcesResponse = {
+  account_id: string;
+  game: "league" | "valorant";
+  scope: string;
+  status: "ready" | "insufficient_data" | "partial";
+  focus_areas: LearningResourceArea[];
+  message: string | null;
+};
+
+type LearningResourcesLoadState = {
+  key: string;
+  data: LearningResourcesResponse | null;
+  error: string;
+  done: boolean;
+};
+
 type Props = {
   data: WeaknessResponse | null;
   error: string;
@@ -41,6 +80,56 @@ function formatWeight(value: number): string {
 }
 
 export default function RatingWeaknessesPanel({ data, error }: Props) {
+  const accountId = data?.account_id;
+  const game = data?.game;
+  const scope = data?.scope;
+  const weaknessStatus = data?.status;
+  const requestKey =
+    accountId && game && scope && weaknessStatus === "ready"
+      ? `${game}:${accountId}:${scope}`
+      : null;
+  const [learningResourcesState, setLearningResourcesState] =
+    useState<LearningResourcesLoadState | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    if (!requestKey || !accountId || !game || !scope) return () => controller.abort();
+
+    const params = new URLSearchParams({ scope });
+    apiFetch<LearningResourcesResponse>(
+      `/learning-resources/${game}/accounts/${accountId}?${params.toString()}`,
+      { signal: controller.signal },
+    )
+      .then((result) => {
+        if (!controller.signal.aborted) {
+          setLearningResourcesState({ key: requestKey, data: result, error: "", done: true });
+        }
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) {
+          setLearningResourcesState({
+            key: requestKey,
+            data: null,
+            error: reason instanceof Error ? reason.message : "Could not load learning resources.",
+            done: true,
+          });
+        }
+      })
+
+    return () => controller.abort();
+  }, [accountId, game, scope, requestKey]);
+
+  const currentResources =
+    requestKey && learningResourcesState?.key === requestKey ? learningResourcesState.data : null;
+  const currentResourcesError =
+    requestKey && learningResourcesState?.key === requestKey ? learningResourcesState.error : "";
+  const currentResourcesLoading = Boolean(
+    requestKey &&
+      (!learningResourcesState ||
+        learningResourcesState.key !== requestKey ||
+        !learningResourcesState.done),
+  );
+
   return (
     <section className="panel weakness-panel" aria-labelledby="weakness-heading">
       <div className="panel-heading">
@@ -79,9 +168,34 @@ export default function RatingWeaknessesPanel({ data, error }: Props) {
                     </li>
                   ))}
                 </ul>
+                <div className="learning-resources">
+                  <h5>Recommended videos</h5>
+                  {currentResourcesLoading ? (
+                    <p className="empty-note">Finding videos from approved channels…</p>
+                  ) : (
+                    <ul className="learning-resource-list">
+                      {currentResources?.focus_areas
+                        .find((resourceArea) => resourceArea.key === area.key)
+                        ?.videos.map((video) => (
+                          <li key={video.video_id}>
+                            <a href={video.url} target="_blank" rel="noreferrer">
+                              {video.title}
+                            </a>
+                            <span>{video.channel_title}</span>
+                          </li>
+                        ))}
+                    </ul>
+                  )}
+                </div>
               </li>
             ))}
           </ol>
+          {currentResourcesError && (
+            <p className="form-error" role="alert">{currentResourcesError}</p>
+          )}
+          {currentResources?.message && (
+            <p className="empty-note">{currentResources.message}</p>
+          )}
         </>
       ) : (
         <p className="empty-note">

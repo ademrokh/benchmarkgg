@@ -7,6 +7,7 @@ API_PUBLIC_URL = os.getenv("API_PUBLIC_URL", "http://localhost:8000").rstrip("/"
 NEON_AUTH_BASE_URL = os.getenv("NEON_AUTH_BASE_URL", "").rstrip("/")
 RIOT_API_KEY = os.getenv("RIOT_API_KEY", "").strip()
 HENRIK_API_KEY = os.getenv("HENRIK_API_KEY", "").strip()
+YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY", "").strip()
 VALORANT_PROVIDER = os.getenv("VALORANT_PROVIDER", "henrik").lower()
 RIOT_API_USER_AGENT = os.getenv(
     "RIOT_API_USER_AGENT",
