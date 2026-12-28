@@ -507,6 +507,7 @@ def build_match_summaries(matches: list[NormalizedMatch]) -> list[MatchSummary]:
     return [
         MatchSummary(
             match_id=m.external_id,
+            provider=m.provider,
             played_at=m.played_at,
             queue=m.queue,
             map_name=m.map_name,

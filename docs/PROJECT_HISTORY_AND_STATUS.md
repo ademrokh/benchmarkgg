@@ -520,15 +520,14 @@ The live checks did not verify:
 
 ### Future stories
 
-The tracker records the following as not started or blocked:
+The tracker records the following as active or blocked:
 
-- Learning-resource recommendation.
-- Scoreboard AI analysis.
+- Weakness detection and scoreboard AI analysis are in progress together.
 - Organizations/invitations.
 - Events/availability.
 - VOD review.
 
-Screenshot import and deterministic rating-based weakness insights are implemented locally. Their authenticated browser review remains outstanding; deterministic weakness insights do not fulfill the separate planned LLM-advice story.
+Learning-resource recommendations, screenshot import, and deterministic rating-based weakness insights are implemented locally. The weakness dashboard review remains outstanding; deterministic insights do not fulfill the separate scoreboard AI analysis story. US-10 is done per user confirmation, and US-17 is discarded because it requires Riot RSO.
 
 ## 14. Current Project Status
 
@@ -545,9 +544,12 @@ Screenshot import and deterministic rating-based weakness insights are implement
 | League Riot provider | Implemented and live-verified |
 | League analytics/dashboard | Implemented and tested |
 | Explainable rating engine | Implemented; reference calibration pending |
+| US-10 account deletion | Done per user confirmation |
 | Valorant screenshot import | Implemented; authenticated browser confirmation pending |
-| Deterministic weakness insights | Implemented for both games; authenticated dashboard review pending |
-| Learning resources and scoreboard AI | Not started |
+| Deterministic weakness insights | Implemented for both games; dashboard review in progress |
+| Learning resources | Implemented |
+| US-13 scoreboard AI | In progress; saved screenshot history is available, live OpenRouter key configuration pending |
+| US-17 League support | Discarded per user decision (Riot RSO requirement) |
 | Organizations, events, and VOD | Blocked by backlog dependencies |
 
 ## 15. Primary Documentation

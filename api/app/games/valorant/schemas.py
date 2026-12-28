@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
@@ -194,6 +194,7 @@ class RoleAggregate(BaseModel):
 
 class MatchSummary(BaseModel):
     match_id: str
+    provider: str
     played_at: datetime
     queue: str
     map_name: str | None
@@ -212,6 +213,56 @@ class MatchSummary(BaseModel):
     first_kills: int | None
     first_deaths: int | None
     kast_pct: float | None
+
+
+class ValorantMatchTeamDetails(BaseModel):
+    team_id: str
+    won: bool | None = None
+    rounds_won: int = 0
+    rounds_lost: int = 0
+
+
+class ValorantMatchPlayerDetails(BaseModel):
+    player_name: str
+    tag_line: str | None = None
+    team_id: str | None = None
+    agent: str
+    kills: int = 0
+    deaths: int = 0
+    assists: int = 0
+    score: int = 0
+    acs: float | None = None
+    damage: float = 0
+    adr: float | None = None
+    headshot_pct: float | None = None
+
+
+class ValorantMatchKillDetails(BaseModel):
+    killer: str
+    victim: str
+    assistants: list[str] = Field(default_factory=list)
+
+
+class ValorantRoundDetails(BaseModel):
+    number: int
+    winning_team: str | None = None
+    winning_side: str | None = None
+    first_blood: str | None = None
+    plant_by: str | None = None
+    defuse_by: str | None = None
+    kills: list[ValorantMatchKillDetails] = Field(default_factory=list)
+
+
+class ValorantMatchDetails(BaseModel):
+    match_id: str
+    map_name: str
+    queue: str
+    played_at: datetime
+    duration_ms: int | None = None
+    patch: str | None = None
+    teams: list[ValorantMatchTeamDetails] = Field(default_factory=list)
+    players: list[ValorantMatchPlayerDetails] = Field(default_factory=list)
+    rounds: list[ValorantRoundDetails] = Field(default_factory=list)
 
 
 class ValorantSummary(BaseModel):
@@ -331,3 +382,31 @@ class ScoreboardConfirmationResponse(BaseModel):
     rating_overall: float | None = None
     image_retained: bool = False
     saved_at: datetime
+
+
+class SavedScoreboardEditResponse(ScoreboardConfirmation):
+    match_id: str
+
+
+class ScoreboardAnalysisContent(BaseModel):
+    summary: str = Field(min_length=1, max_length=500)
+    strengths: list[str] = Field(default_factory=list, max_length=3)
+    focus_areas: list[str] = Field(min_length=1, max_length=3)
+    next_steps: list[str] = Field(min_length=1, max_length=3)
+
+
+class ScoreboardAnalysisResponse(ScoreboardAnalysisContent):
+    match_id: str
+
+
+class SavedScoreboardMatch(BaseModel):
+    match_id: str
+    played_at: datetime
+    queue: str
+    map_name: str
+    agent: str
+    result: Literal["win", "loss", "draw"]
+    source_format: Literal["ingame", "tracker_gg"]
+    kills: int | None = None
+    deaths: int | None = None
+    assists: int | None = None

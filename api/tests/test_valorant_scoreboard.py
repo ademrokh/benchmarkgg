@@ -3,22 +3,24 @@ from datetime import UTC, datetime
 from io import BytesIO
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
-from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
-
 from app.core.database import Base, get_db
+from app.games.valorant.metrics import build_match_summaries, compute_summary
+from app.games.valorant.schemas import ScoreboardAnalysisContent
 from app.games.valorant.scoreboard import (
     InvalidScoreboardImage,
     OCRWord,
     extract_scoreboard,
     prepare_screenshot,
 )
-from app.games.valorant.metrics import build_match_summaries, compute_summary
 from app.main import app
 from app.models import Match, MatchParticipant
 from app.providers.base import NormalizedMatch
+from app.routers import valorant as valorant_router
+from app.services.scoreboard_analysis import ScoreboardAnalysisProviderError
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 engine = create_engine(
     "sqlite://",
@@ -26,6 +28,21 @@ engine = create_engine(
     poolclass=StaticPool,
 )
 TestSession = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+
+def test_cors_preflight_allows_saved_scoreboard_put() -> None:
+    response = TestClient(app).options(
+        "/valorant/accounts/account-id/scoreboard/match-id",
+        headers={
+            "Origin": "http://localhost:3000",
+            "Access-Control-Request-Method": "PUT",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+    assert "PUT" in response.headers["access-control-allow-methods"]
 
 
 def override_get_db() -> Generator[Session, None, None]:
@@ -427,9 +444,9 @@ def test_scoreboard_confirmation_persists_roster_without_screenshot_bytes(monkey
             )
             assert linked.status_code == 201, linked.text
             account_id = linked.json()["id"]
+            assert client.get(f"/valorant/accounts/{account_id}/scoreboards").json() == []
 
             from PIL import Image
-            from app.routers import valorant as valorant_router
 
             monkeypatch.setattr(
                 valorant_router,
@@ -494,11 +511,93 @@ def test_scoreboard_confirmation_persists_roster_without_screenshot_bytes(monkey
             )
             assert response.status_code == 201, response.text
             assert response.json()["image_retained"] is False
+            match_id = response.json()["match_id"]
+            saved_scoreboards = client.get(f"/valorant/accounts/{account_id}/scoreboards")
+            assert saved_scoreboards.status_code == 200, saved_scoreboards.text
+            assert len(saved_scoreboards.json()) == 1
+            assert saved_scoreboards.json()[0]["match_id"] == match_id
+            assert saved_scoreboards.json()[0]["source_format"] == "ingame"
+
+            with TestSession() as db:
+                saved_match = db.scalar(select(Match).where(Match.id == match_id))
+                assert saved_match is not None
+                legacy_raw = dict(saved_match.raw_json)
+                legacy_raw.pop("tracked_player_index", None)
+                saved_match.raw_json = legacy_raw
+                legacy_participants = db.scalars(
+                    select(MatchParticipant).where(MatchParticipant.match_id == match_id)
+                ).all()
+                for participant in legacy_participants:
+                    stats = dict(participant.stats_json)
+                    stats.pop("scoreboard_index", None)
+                    participant.stats_json = stats
+                db.commit()
+
+            edit_url = f"/valorant/accounts/{account_id}/scoreboard/{match_id}"
+            saved_details = client.get(edit_url)
+            assert saved_details.status_code == 200, saved_details.text
+            assert saved_details.json()["tracked_player_index"] == 0
+            edited_payload = {
+                **payload,
+                "map_name": "Haven",
+                "players": [dict(player) for player in payload["players"]],
+            }
+            edited_payload["players"][0]["agent"] = "Sage"
+            edited_payload["players"][0]["kills"] = 2
+            edited_payload["players"][5]["deaths"] = 2
+            invalid_edit = {**edited_payload, "players": [dict(player) for player in edited_payload["players"]]}
+            invalid_edit["players"][0]["deaths"] = 2
+            invalid_update = client.put(edit_url, json=invalid_edit)
+            assert invalid_update.status_code == 422
+            assert client.get(edit_url).json()["map_name"] == "Lotus"
+
+            update_response = client.put(edit_url, json=edited_payload)
+            assert update_response.status_code == 200, update_response.text
+            saved_scoreboards = client.get(f"/valorant/accounts/{account_id}/scoreboards")
+            assert saved_scoreboards.json()[0]["map_name"] == "Haven"
+            assert saved_scoreboards.json()[0]["agent"] == "Sage"
+            assert saved_scoreboards.json()[0]["kills"] == 2
+
+            async def fake_analysis(context: dict[str, object]) -> ScoreboardAnalysisContent:
+                context_text = str(context)
+                assert "Player0" not in context_text
+                assert context["result"] == "loss"
+                assert context["rounds_for"] == 2
+                assert context["rounds_against"] == 9
+                team_average = context.get("team_average")
+                assert isinstance(team_average, dict)
+                assert team_average["kills"] == 1.2
+                return ScoreboardAnalysisContent(
+                    summary="The match was a loss; one match is a small sample.",
+                    strengths=["You recorded assists."],
+                    focus_areas=["Review opening duel outcomes."],
+                    next_steps=["Track opening duels across several matches."],
+                )
+
+            monkeypatch.setattr(valorant_router, "generate_scoreboard_analysis", fake_analysis)
+            analysis_response = client.post(
+                f"/valorant/accounts/{account_id}/scoreboard/{match_id}/analysis",
+            )
+            assert analysis_response.status_code == 200, analysis_response.text
+            assert analysis_response.json()["match_id"] == match_id
+            assert analysis_response.json()["focus_areas"] == ["Review opening duel outcomes."]
+
+            async def rejected_analysis(context: dict[str, object]) -> ScoreboardAnalysisContent:
+                raise ScoreboardAnalysisProviderError(400)
+
+            monkeypatch.setattr(valorant_router, "generate_scoreboard_analysis", rejected_analysis)
+            provider_error = client.post(
+                f"/valorant/accounts/{account_id}/scoreboard/{match_id}/analysis",
+            )
+            assert provider_error.status_code == 502
+            assert "OPENROUTER_MODEL" in provider_error.json()["detail"]
 
             with TestSession() as db:
                 match = db.scalar(select(Match).where(Match.id == response.json()["match_id"]))
                 assert match is not None
                 assert match.source == "screenshot"
+                assert match.map_name == "Haven"
+                assert match.raw_json["tracked_player_index"] == 0
                 assert len(match.raw_json["players"]) == 10
                 assert "image" not in match.raw_json
                 participants = list(
@@ -508,11 +607,12 @@ def test_scoreboard_confirmation_persists_roster_without_screenshot_bytes(monkey
                 tracked = [participant for participant in participants if participant.is_tracked]
                 assert len(tracked) == 1
                 assert tracked[0].game_account_id == account_id
+                assert tracked[0].character == "Sage"
 
             stats = client.get(f"/valorant/accounts/{account_id}/stats")
             assert stats.status_code == 200, stats.text
             assert stats.json()["source"] == "screenshot"
-            assert stats.json()["matches"][0]["kills"] == 1
+            assert stats.json()["matches"][0]["kills"] == 2
             assert stats.json()["summary"]["acs"] is None
             assert stats.json()["summary"]["adr"] is None
             assert stats.json()["matches"][0]["acs"] is None
@@ -522,11 +622,28 @@ def test_scoreboard_confirmation_persists_roster_without_screenshot_bytes(monkey
             assert "Screenshot-imported matches" in rating.json()["detail"]
 
             client.post("/auth/logout")
+            unauthenticated_analysis = client.post(
+                f"/valorant/accounts/{account_id}/scoreboard/{match_id}/analysis",
+            )
+            assert unauthenticated_analysis.status_code == 401
+            assert client.get(edit_url).status_code == 401
             unauthenticated_confirmation = client.post(
                 f"/valorant/accounts/{account_id}/scoreboard/confirm",
                 json=payload,
             )
             assert unauthenticated_confirmation.status_code == 401
+            client.post(
+                "/auth/register",
+                json={"email": "other-scoreboard@example.com", "password": "correct horse battery"},
+            )
+            foreign_analysis = client.post(
+                f"/valorant/accounts/{account_id}/scoreboard/{match_id}/analysis",
+            )
+            assert foreign_analysis.status_code == 404
+            assert client.get(edit_url).status_code == 404
+            assert client.put(edit_url, json=edited_payload).status_code == 404
+            foreign_scoreboards = client.get(f"/valorant/accounts/{account_id}/scoreboards")
+            assert foreign_scoreboards.status_code == 404
     finally:
         app.dependency_overrides.pop(get_db, None)
         Base.metadata.drop_all(bind=engine)

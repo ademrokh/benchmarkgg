@@ -501,6 +501,21 @@ def test_valorant_sync_stats_and_rating_endpoints() -> None:
             assert sync_body["profile_game_name"] == "TestPlayer"
             assert sync_body["rating_overall"] is not None
 
+            details = client.get(
+                f"/valorant/accounts/{account_id}/matches/match-123/details"
+            )
+            assert details.status_code == 200, details.text
+            details_body = details.json()
+            assert details_body["map_name"] == "Ascent"
+            assert details_body["teams"][0]["rounds_won"] == 13
+            assert details_body["players"][0]["acs"] == round(5000 / 24, 2)
+            assert details_body["rounds"][0]["first_blood"] == "TestPlayer#TEST"
+            assert details_body["rounds"][0]["kills"][0]["killer"] == "TestPlayer#TEST"
+            missing_details = client.get(
+                f"/valorant/accounts/{account_id}/matches/unknown-match/details"
+            )
+            assert missing_details.status_code == 404
+
             resync = client.post(
                 f"/valorant/accounts/{account_id}/sync",
                 json={"queue": "competitive", "limit": 20},
@@ -515,6 +530,7 @@ def test_valorant_sync_stats_and_rating_endpoints() -> None:
             assert "HenrikDev" in stats_body["data_source_label"]
             assert stats_body["summary"]["games"] == 1
             assert len(stats_body["matches"]) == 1
+            assert stats_body["matches"][0]["provider"] == "henrik"
             assert stats_body["by_agent"] and stats_body["by_map"] and stats_body["by_role"]
             assert stats_body["summary"]["win_rate"] == round(
                 stats_body["summary"]["wins"] / stats_body["summary"]["games"] * 100, 2

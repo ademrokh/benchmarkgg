@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useId, useRef, useState } from "react";
 import { apiFetch } from "../../lib/api";
+import { SavedScoreboardsPanel } from "./scoreboard-analysis";
 
 type ScoreboardPlayer = {
   player_name: string;
@@ -36,10 +37,23 @@ type ScoreboardDraft = {
   validation_errors: string[];
 };
 
+type SavedScoreboardEdit = Omit<ScoreboardDraft, "validation_errors"> & {
+  match_id: string;
+};
+
 type Confirmation = Omit<ScoreboardDraft, "validation_errors" | "map_name" | "queue"> & {
   map_name: string;
   queue: string;
   played_at: string | null;
+};
+
+type ScoreboardConfirmationResponse = {
+  match_id: string;
+  source: string;
+  player_name: string;
+  rating_overall: number | null;
+  image_retained: boolean;
+  saved_at: string;
 };
 
 type Props = {
@@ -130,6 +144,7 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
   const agentSearchRef = useRef<HTMLInputElement>(null);
   const agentPickerTriggerRefs = useRef(new Map<number, HTMLButtonElement>());
   const fileInput = useRef<HTMLInputElement>(null);
+  const scoreboardEditorRef = useRef<HTMLDivElement>(null);
   const [format, setFormat] = useState<"ingame" | "tracker_gg">("ingame");
   const [file, setFile] = useState<File | null>(null);
   const [draft, setDraft] = useState<ScoreboardDraft | null>(null);
@@ -138,8 +153,10 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
   const [playedAt, setPlayedAt] = useState("");
   const [busy, setBusy] = useState(false);
   const [validated, setValidated] = useState(false);
+  const [editingMatchId, setEditingMatchId] = useState<string | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [message, setMessage] = useState("");
+  const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
   const visiblePlayerFields = draft ? playerFields[draft.source_format] : playerFields.ingame;
   const agentPickerPlayer =
     agentPickerRow !== null && draft ? draft.players[agentPickerRow] ?? null : null;
@@ -150,6 +167,12 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
   useEffect(() => {
     if (agentPickerRow !== null) agentSearchRef.current?.focus();
   }, [agentPickerRow]);
+
+  useEffect(() => {
+    if (editingMatchId) {
+      scoreboardEditorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [editingMatchId]);
 
   useEffect(() => {
     const rowIndex = agentPickerRow;
@@ -219,6 +242,32 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
     }
   }
 
+  async function editSavedMatch(matchId: string) {
+    setBusy(true);
+    setErrors([]);
+    setMessage("");
+    try {
+      const saved = await apiFetch<SavedScoreboardEdit>(
+        `/valorant/accounts/${accountId}/scoreboard/${matchId}`,
+      );
+      const { match_id: savedMatchId, ...scoreboard } = saved;
+      setEditingMatchId(savedMatchId);
+      setDraft({ ...scoreboard, validation_errors: [] });
+      setFormat(scoreboard.source_format);
+      setPlayedAt(localDateTime(scoreboard.played_at));
+      setFile(null);
+      if (fileInput.current) fileInput.current.value = "";
+      setAgentPickerRow(null);
+      setAgentSearch("");
+      setValidated(false);
+      setMessage("Edit the saved scoreboard, then validate before saving changes.");
+    } catch (error) {
+      setErrors([error instanceof Error ? error.message : "Could not load the saved scoreboard for editing."]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function makePayload(current: ScoreboardDraft): Confirmation {
     return {
       source_format: current.source_format,
@@ -246,7 +295,7 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
       setValidated(result.validation_errors.length === 0);
       setMessage(
         result.validation_errors.length === 0
-          ? "Scoreboard is valid. You can save the match."
+          ? `Scoreboard is valid. You can save ${editingMatchId ? "the changes" : "the match"}.`
           : "Correct the listed issues, then validate again.",
       );
     } catch (error) {
@@ -262,18 +311,30 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
     setErrors([]);
     setMessage("");
     try {
-      await apiFetch(`/valorant/accounts/${accountId}/scoreboard/confirm`, {
-        method: "POST",
-        body: JSON.stringify(makePayload(draft)),
-      });
+      const isEditing = editingMatchId !== null;
+      await apiFetch<ScoreboardConfirmationResponse>(
+        isEditing
+          ? `/valorant/accounts/${accountId}/scoreboard/${editingMatchId}`
+          : `/valorant/accounts/${accountId}/scoreboard/confirm`,
+        {
+          method: isEditing ? "PUT" : "POST",
+          body: JSON.stringify(makePayload(draft)),
+        },
+      );
+      setHistoryRefreshKey((value) => value + 1);
       setFile(null);
       if (fileInput.current) fileInput.current.value = "";
       setDraft(null);
+      setEditingMatchId(null);
       setAgentPickerRow(null);
       setAgentSearch("");
       setPlayedAt("");
       setValidated(false);
-      setMessage("Match table saved. The screenshot was discarded.");
+      setMessage(
+        isEditing
+          ? "Saved match updated."
+          : "Match saved. The screenshot was discarded; you can analyze it from Saved scoreboard matches.",
+      );
       onImported();
     } catch (error) {
       setErrors([error instanceof Error ? error.message : "Could not save the scoreboard."]);
@@ -286,58 +347,70 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
     <section className="panel scoreboard-import" aria-labelledby="scoreboard-import-heading">
       <div className="panel-heading">
         <div>
-          <p className="panel-kicker">LOCAL OCR · NO IMAGE STORAGE</p>
-          <h3 id="scoreboard-import-heading">Import a scoreboard screenshot</h3>
+          <p className="panel-kicker">
+            {editingMatchId ? "EDIT SAVED MATCH" : "LOCAL OCR · NO IMAGE STORAGE"}
+          </p>
+          <h3 id="scoreboard-import-heading">
+            {editingMatchId ? "Edit saved scoreboard" : "Import a scoreboard screenshot"}
+          </h3>
         </div>
       </div>
+      {!editingMatchId && (
+        <p className="panel-footnote">
+          PaddleOCR reads the screenshot on this API server. Edit the roster and verify the values before saving;
+          only the confirmed match table is stored.
+        </p>
+      )}
       <p className="panel-footnote">
-        PaddleOCR reads the screenshot on this API server. Edit the roster and verify the values before saving;
-        only the confirmed match table is stored.
+        AI analysis is optional. When requested, only numeric match stats and anonymous team averages are sent
+        to OpenRouter; player names and screenshots are never sent.
       </p>
-      <form className="link-form scoreboard-upload" onSubmit={extract}>
-        <label className="form-field">
-          <span>Screenshot type</span>
-          <select
-            value={format}
-            disabled={Boolean(draft) || busy}
-            onChange={(event) => setFormat(event.target.value as "ingame" | "tracker_gg")}
-          >
-            <option value="ingame">In-game scoreboard</option>
-            <option value="tracker_gg">Tracker.gg scoreboard</option>
-          </select>
-        </label>
-        <label className="form-field">
-          <span>Screenshot file · PNG, JPEG, or WebP · max 5 MB</span>
-          <span className={`scoreboard-file-picker${busy ? " is-disabled" : ""}`}>
-            <input
-              className="scoreboard-file-input"
-              type="file"
-              ref={fileInput}
-              accept="image/png,image/jpeg,image/webp"
-              aria-label="Choose a scoreboard screenshot"
-              disabled={busy}
-              onChange={(event) => {
-                setFile(event.target.files?.[0] ?? null);
-                setDraft(null);
-                setAgentPickerRow(null);
-                setAgentSearch("");
-                setErrors([]);
-                setMessage("");
-              }}
-            />
-            <span className="scoreboard-file-button">Choose file</span>
-            <span className={`scoreboard-file-name${file ? " has-file" : ""}`} aria-live="polite">
-              {file?.name ?? "No screenshot selected"}
+      {!editingMatchId && (
+        <form className="link-form scoreboard-upload" onSubmit={extract}>
+          <label className="form-field">
+            <span>Screenshot type</span>
+            <select
+              value={format}
+              disabled={Boolean(draft) || busy}
+              onChange={(event) => setFormat(event.target.value as "ingame" | "tracker_gg")}
+            >
+              <option value="ingame">In-game scoreboard</option>
+              <option value="tracker_gg">Tracker.gg scoreboard</option>
+            </select>
+          </label>
+          <label className="form-field">
+            <span>Screenshot file · PNG, JPEG, or WebP · max 5 MB</span>
+            <span className={`scoreboard-file-picker${busy ? " is-disabled" : ""}`}>
+              <input
+                className="scoreboard-file-input"
+                type="file"
+                ref={fileInput}
+                accept="image/png,image/jpeg,image/webp"
+                aria-label="Choose a scoreboard screenshot"
+                disabled={busy}
+                onChange={(event) => {
+                  setFile(event.target.files?.[0] ?? null);
+                  setDraft(null);
+                  setAgentPickerRow(null);
+                  setAgentSearch("");
+                  setErrors([]);
+                  setMessage("");
+                }}
+              />
+              <span className="scoreboard-file-button">Choose file</span>
+              <span className={`scoreboard-file-name${file ? " has-file" : ""}`} aria-live="polite">
+                {file?.name ?? "No screenshot selected"}
+              </span>
             </span>
-          </span>
-        </label>
-        <button className="button button-purple" type="submit" disabled={busy || !file || Boolean(draft)}>
-          {busy ? "Working…" : "Read screenshot"}
-        </button>
-      </form>
+          </label>
+          <button className="button button-purple" type="submit" disabled={busy || !file || Boolean(draft)}>
+            {busy ? "Working…" : "Read screenshot"}
+          </button>
+        </form>
+      )}
 
       {draft && (
-        <div className="scoreboard-editor">
+        <div className="scoreboard-editor" ref={scoreboardEditorRef}>
           <div className="scoreboard-meta">
             <label className="form-field">
               <span>Map</span>
@@ -749,24 +822,27 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
               disabled={busy || !validated}
               onClick={confirmDraft}
             >
-              Save match and discard screenshot
+              {editingMatchId ? "Save changes" : "Save match and discard screenshot"}
             </button>
             <button
               className="text-button"
               type="button"
               disabled={busy}
               onClick={() => {
+                const wasEditing = editingMatchId !== null;
                 setDraft(null);
+                setEditingMatchId(null);
                 setFile(null);
                 setAgentPickerRow(null);
                 setAgentSearch("");
                 if (fileInput.current) fileInput.current.value = "";
                 setPlayedAt("");
+                setValidated(false);
                 setErrors([]);
-                setMessage("Screenshot discarded.");
+                setMessage(wasEditing ? "Edit canceled." : "Screenshot discarded.");
               }}
             >
-              Discard
+              {editingMatchId ? "Cancel edit" : "Discard"}
             </button>
           </div>
         </div>
@@ -777,6 +853,12 @@ export default function ValorantScoreboardImport({ accountId, onImported }: Prop
         </ul>
       )}
       {message && <p className="sync-note" role="status">{message}</p>}
+      <SavedScoreboardsPanel
+        key={`${accountId}:${historyRefreshKey}`}
+        accountId={accountId}
+        onEdit={editSavedMatch}
+        disabled={busy || Boolean(draft) || Boolean(file)}
+      />
     </section>
   );
 }

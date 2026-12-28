@@ -73,6 +73,7 @@ type MapAggregate = {
 
 type MatchSummary = {
   match_id: string;
+  provider: string;
   played_at: string;
   queue: string;
   map_name: string | null;
@@ -91,6 +92,44 @@ type MatchSummary = {
   first_kills: number | null;
   first_deaths: number | null;
   kast_pct: number | null;
+};
+
+type MatchDetails = {
+  match_id: string;
+  map_name: string;
+  queue: string;
+  played_at: string;
+  duration_ms: number | null;
+  patch: string | null;
+  teams: {
+    team_id: string;
+    won: boolean | null;
+    rounds_won: number;
+    rounds_lost: number;
+  }[];
+  players: {
+    player_name: string;
+    tag_line: string | null;
+    team_id: string | null;
+    agent: string;
+    kills: number;
+    deaths: number;
+    assists: number;
+    score: number;
+    acs: number | null;
+    damage: number;
+    adr: number | null;
+    headshot_pct: number | null;
+  }[];
+  rounds: {
+    number: number;
+    winning_team: string | null;
+    winning_side: string | null;
+    first_blood: string | null;
+    plant_by: string | null;
+    defuse_by: string | null;
+    kills: { killer: string; victim: string; assistants: string[] }[];
+  }[];
 };
 
 type ValorantStats = {
@@ -292,6 +331,10 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
   const [ratingError, setRatingError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [selectedMatchId, setSelectedMatchId] = useState("");
+  const [matchDetails, setMatchDetails] = useState<MatchDetails | null>(null);
+  const [matchDetailsLoading, setMatchDetailsLoading] = useState(false);
+  const [matchDetailsError, setMatchDetailsError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -361,6 +404,30 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
 
     return () => controller.abort();
   }, [accountId, refreshKey, queue, agent, mapName, startDate, endDate]);
+
+  useEffect(() => {
+    if (!selectedMatchId) return;
+
+    const controller = new AbortController();
+    apiFetch<MatchDetails>(
+      `/valorant/accounts/${accountId}/matches/${encodeURIComponent(selectedMatchId)}/details`,
+      { signal: controller.signal },
+    )
+      .then((details) => {
+        if (!controller.signal.aborted) setMatchDetails(details);
+      })
+      .catch((reason: unknown) => {
+        if (controller.signal.aborted) return;
+        setMatchDetailsError(
+          reason instanceof Error ? reason.message : "Could not load match details.",
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setMatchDetailsLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [accountId, selectedMatchId]);
 
   if (loading) return <p className="workspace-status">Loading Valorant analysis…</p>;
   if (error) {
@@ -652,6 +719,7 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
                 <th>KAST</th>
                 <th>HS %</th>
                 <th>FK / FD</th>
+                <th>Details</th>
               </tr>
             </thead>
             <tbody>
@@ -680,11 +748,140 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
                   <td>{match.kast_pct === null ? "—" : `${formatNumber(match.kast_pct, 0)}%`}</td>
                   <td>{match.headshot_pct === null ? "—" : `${formatNumber(match.headshot_pct, 0)}%`}</td>
                   <td>{formatNumber(match.first_kills, 0)} / {formatNumber(match.first_deaths, 0)}</td>
+                  <td>
+                    {match.provider === "henrik" ? (
+                      <button
+                        className="button button-secondary match-details-button"
+                        type="button"
+                        onClick={() => {
+                          if (selectedMatchId === match.match_id) {
+                            setSelectedMatchId("");
+                            setMatchDetailsLoading(false);
+                            return;
+                          }
+                          setMatchDetails(null);
+                          setMatchDetailsError("");
+                          setMatchDetailsLoading(true);
+                          setSelectedMatchId(match.match_id);
+                        }}
+                      >
+                        {selectedMatchId === match.match_id ? "Hide" : "Details"}
+                      </button>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        {selectedMatchId && (
+          <div className="valorant-match-details" aria-live="polite">
+            <div className="match-details-heading">
+              <div>
+                <p className="panel-kicker">MATCH DETAILS</p>
+                <h4>
+                  {matchDetails?.map_name ??
+                    stats.matches.find((match) => match.match_id === selectedMatchId)?.map_name ??
+                    "Match"}
+                  {" · "}
+                  {matchDetails?.queue ??
+                    stats.matches.find((match) => match.match_id === selectedMatchId)?.queue}
+                </h4>
+              </div>
+              <button
+                className="button button-secondary match-details-button"
+                type="button"
+                onClick={() => {
+                  setSelectedMatchId("");
+                  setMatchDetailsLoading(false);
+                }}
+              >
+                Close
+              </button>
+            </div>
+            {matchDetailsLoading && <p className="workspace-status">Loading match details…</p>}
+            {matchDetailsError && <p className="form-error" role="alert">{matchDetailsError}</p>}
+            {matchDetails && (
+              <>
+                <div className="match-team-scores">
+                  {matchDetails.teams.map((team) => (
+                    <div className="match-team-score" key={team.team_id}>
+                      <span>
+                        {team.team_id}
+                        {team.won === null ? "" : team.won ? " · Win" : " · Loss"}
+                      </span>
+                      <strong>{team.rounds_won} rounds</strong>
+                    </div>
+                  ))}
+                  <span className="match-details-meta">
+                    {formatDate(matchDetails.played_at)}
+                    {matchDetails.patch ? ` · Patch ${matchDetails.patch}` : ""}
+                  </span>
+                </div>
+                <div className="table-scroll">
+                  <table className="data-table match-player-table">
+                    <thead>
+                      <tr>
+                        <th>Player</th>
+                        <th>Team</th>
+                        <th>Agent</th>
+                        <th>K / D / A</th>
+                        <th>ACS</th>
+                        <th>ADR</th>
+                        <th>HS %</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {matchDetails.players.map((player, index) => (
+                        <tr key={`${player.player_name}-${player.tag_line ?? ""}-${index}`}>
+                          <td>{player.tag_line ? `${player.player_name}#${player.tag_line}` : player.player_name}</td>
+                          <td>{player.team_id ?? "—"}</td>
+                          <td>{player.agent}</td>
+                          <td>{player.kills} / {player.deaths} / {player.assists}</td>
+                          <td>{formatNumber(player.acs, 0)}</td>
+                          <td>{formatNumber(player.adr, 0)}</td>
+                          <td>{player.headshot_pct === null ? "—" : `${formatNumber(player.headshot_pct, 0)}%`}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="match-round-list">
+                  <h5>Round timeline</h5>
+                  {matchDetails.rounds.length === 0 ? (
+                    <p className="match-details-meta">Round-by-round details are unavailable.</p>
+                  ) : (
+                    <ol>
+                      {matchDetails.rounds.map((round) => (
+                        <li key={round.number}>
+                          <strong>Round {round.number}</strong>
+                          <span>
+                            {round.winning_team
+                              ? `${round.winning_team} won${round.winning_side ? ` · ${round.winning_side}` : ""}`
+                              : "Result unavailable"}
+                          </span>
+                          {round.first_blood && <span>First blood: {round.first_blood}</span>}
+                          {round.plant_by && <span>Spike planted by {round.plant_by}</span>}
+                          {round.defuse_by && <span>Spike defused by {round.defuse_by}</span>}
+                          {round.kills.map((kill, index) => (
+                            <span key={`${kill.killer}-${kill.victim}-${index}`}>
+                              {kill.killer} eliminated {kill.victim}
+                              {kill.assistants.length > 0
+                                ? ` (assisted by ${kill.assistants.join(", ")})`
+                                : ""}
+                            </span>
+                          ))}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </section>
     </div>
   );
@@ -875,6 +1072,7 @@ export default function ValorantWorkspace() {
 
       {selectedAccount && (
         <ValorantScoreboardImport
+          key={selectedAccount.id}
           accountId={selectedAccount.id}
           onImported={() => setRefreshKey((value) => value + 1)}
         />

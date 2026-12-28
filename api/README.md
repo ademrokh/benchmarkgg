@@ -42,6 +42,8 @@ Configure the service through `api/.env`:
 | `HENRIK_API_KEY` | unset | Server-side API key for live Valorant profile and match data |
 | `RIOT_API_KEY` | unset | Server-side API key for League of Legends data |
 | `YOUTUBE_API_KEY` | unset | Server-side YouTube Data API key for approved-channel learning resources |
+| `OPENROUTER_API_KEY` | unset | Server-side OpenRouter key for user-requested Valorant scoreboard analysis |
+| `OPENROUTER_MODEL` | `nvidia/nemotron-3.5-super-vl:free` | OpenRouter chat-completion model used for scoreboard analysis |
 | `NEON_STORAGE_ENDPOINT` | unset | Neon Object Storage S3 endpoint for the API server |
 | `NEON_STORAGE_ACCESS_KEY_ID` | unset | Server-side Neon Object Storage access key |
 | `NEON_STORAGE_SECRET_ACCESS_KEY` | unset | Server-side Neon Object Storage secret |
@@ -105,6 +107,11 @@ alembic revision --autogenerate -m "describe the change"
 | `DELETE` | `/accounts/{accountId}` | Remove an owned linked account |
 | `GET` | `/valorant/rating-config` | Return the transparent Valorant rating configuration |
 | `POST` | `/valorant/accounts/{accountId}/sync` | Sync recent Valorant matches |
+| `GET` | `/valorant/accounts/{accountId}/matches/{matchId}/details` | Get stored Henrik match scoreboard and round details for an owned linked account |
+| `GET` | `/valorant/accounts/{accountId}/scoreboards` | List the signed-in user's confirmed screenshot-imported matches |
+| `GET` | `/valorant/accounts/{accountId}/scoreboard/{matchId}` | Load an owned screenshot match and full roster for editing |
+| `PUT` | `/valorant/accounts/{accountId}/scoreboard/{matchId}` | Validate and update an owned screenshot match and roster |
+| `POST` | `/valorant/accounts/{accountId}/scoreboard/{matchId}/analysis` | Generate an on-demand AI analysis of an owned, confirmed screenshot match (limited to three requests per minute) |
 | `GET` | `/valorant/accounts/{accountId}/stats` | Get Valorant stats and agent/map aggregates, including attack/defense round win rates when round data is complete (`queue`, `agent`, `map`, `start_date`, `end_date` filters) |
 | `GET` | `/valorant/accounts/{accountId}/rating` | Get the explainable Valorant rating (`queue`, `start_date`, `end_date`) |
 | `GET` | `/valorant/accounts/{accountId}/weaknesses` | Get three deterministic, rating-based Valorant focus areas or an insufficient-data result (`queue`, `start_date`, `end_date`) |
@@ -130,6 +137,13 @@ rating metrics when needed; each channel search can return up to 50 candidates, 
 weakness. The current allow-list is Valorant: `@OD26`, `@OD26Coaching`, `@Woohoojin`,
 `@trickvalcoach`, `@CoachKonpeki`, and `@skillcappedvalorant`; League of Legends: `@skillcapped`,
 `@AloisNL`, `@CoachCurtis`, and `@Virkayu`.
+
+Valorant scoreboard analysis uses OpenRouter's Chat Completions API. Set `OPENROUTER_API_KEY` only in the API
+environment; `OPENROUTER_MODEL` can override the default model. The default is the free
+`nvidia/nemotron-3.5-super-vl:free` variant, which supports strict JSON Schema output. Free-model availability and
+rate limits may change. Analysis is user-triggered, uses only
+numeric player statistics and anonymous team averages, and does not send player names or screenshots
+to OpenRouter. Requests are limited to three per minute per authenticated user.
 
 After configuring `api/.env`, start the API from this directory:
 

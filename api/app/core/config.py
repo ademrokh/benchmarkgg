@@ -11,6 +11,10 @@ NEON_API_KEY = os.getenv("NEON_API_KEY", "").strip()
 RIOT_API_KEY = os.getenv("RIOT_API_KEY", "").strip()
 HENRIK_API_KEY = os.getenv("HENRIK_API_KEY", "").strip()
 YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY", "").strip()
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
+OPENROUTER_MODEL = (
+    os.getenv("OPENROUTER_MODEL") or "nvidia/nemotron-3.5-super-vl:free"
+).strip()
 NEON_STORAGE_ENDPOINT = (
     os.getenv("NEON_STORAGE_ENDPOINT") or os.getenv("AWS_ENDPOINT_URL_S3", "")
 ).strip()
