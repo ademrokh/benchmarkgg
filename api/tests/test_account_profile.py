@@ -152,3 +152,54 @@ def test_avatar_upload_sanitizes_image_and_account_delete_removes_it(monkeypatch
     finally:
         app.dependency_overrides.pop(get_db, None)
         Base.metadata.drop_all(bind=engine)
+
+
+def test_account_delete_preserves_profile_when_avatar_storage_delete_fails(monkeypatch) -> None:
+    import app.routers.auth as auth_router
+    from app.models import User
+    from app.services.avatar_storage import AvatarStorageError, avatar_key_for_user
+    from app.services.rate_limit import limiter
+
+    session_factory, engine = make_test_database()
+    limiter.reset()
+
+    def fail_delete_avatar(user_id: str, key: str) -> None:
+        raise AvatarStorageError("Storage is unavailable.")
+
+    monkeypatch.setattr(auth_router, "delete_avatar", fail_delete_avatar)
+    monkeypatch.setattr(auth_router, "get_avatar_url", lambda user_id, key: "https://storage.example/avatar")
+
+    def override_get_db() -> Generator[Session, None, None]:
+        with session_factory() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(app) as client:
+            registered = client.post(
+                "/auth/register",
+                json={"email": "avatar-delete-failure@example.com", "password": "correct horse battery"},
+            )
+            user_id = registered.json()["id"]
+            avatar_key = avatar_key_for_user(user_id)
+
+            with session_factory() as db:
+                user = db.get(User, user_id)
+                assert user is not None
+                user.avatar_key = avatar_key
+                db.commit()
+
+            deletion = client.delete("/auth/me")
+            profile = client.get("/auth/me")
+
+        assert deletion.status_code == 503
+        assert "account deletion was not completed" in deletion.json()["detail"]
+        assert profile.status_code == 200
+        with session_factory() as db:
+            user = db.get(User, user_id)
+            assert user is not None
+            assert user.avatar_key == avatar_key
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        Base.metadata.drop_all(bind=engine)
+        limiter.reset()

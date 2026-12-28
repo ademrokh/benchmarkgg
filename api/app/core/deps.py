@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from functools import lru_cache
 from hashlib import sha256
+from typing import Annotated
 
 import httpx
 import jwt
@@ -37,7 +38,12 @@ def get_neon_jwks() -> dict:
     return jwks
 
 
-def get_neon_current_user(request: Request, db: Session) -> User:
+def get_neon_current_user(
+    request: Request,
+    db: Session,
+    *,
+    allow_deleted: bool = False,
+) -> User | None:
     authorization = request.headers.get("Authorization", "")
     if not authorization.startswith("Bearer "):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated.")
@@ -61,11 +67,16 @@ def get_neon_current_user(request: Request, db: Session) -> User:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated.") from exc
 
     neon_user_id = str(claims["sub"])
+    if not neon_user_id.strip():
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated.")
     subject_hash = sha256(neon_user_id.encode("utf-8")).hexdigest()
     request_state = getattr(request, "state", None)
     if request_state is not None:
         request_state.neon_subject_hash = subject_hash
+        request_state.neon_user_id = neon_user_id
     if db.get(DeletedNeonIdentity, subject_hash) is not None:
+        if allow_deleted:
+            return None
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="This account has been deleted.")
 
     email = str(claims.get("email", "")).lower()
@@ -110,7 +121,10 @@ def get_current_user(
     db: Session = Depends(get_db),
 ) -> User:
     if AUTH_PROVIDER == "neon":
-        return get_neon_current_user(request, db)
+        user = get_neon_current_user(request, db)
+        if user is None:
+            raise HTTPException(status_code=status.HTTP_410_GONE, detail="This account has been deleted.")
+        return user
 
     token = request.cookies.get(ACCESS_COOKIE)
     if not token:
@@ -133,6 +147,15 @@ def get_current_user(
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated.")
     return user
+
+
+def get_user_for_account_deletion(
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+) -> User | None:
+    if AUTH_PROVIDER == "neon":
+        return get_neon_current_user(request, db, allow_deleted=True)
+    return get_current_user(request, db)
 
 
 def require_role(*allowed_roles: Role) -> Callable:

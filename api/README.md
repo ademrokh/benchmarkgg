@@ -36,6 +36,9 @@ Configure the service through `api/.env`:
 | `AUTH_PROVIDER` | `legacy` | `legacy` accepts FastAPI cookies; `neon` accepts Neon bearer JWTs |
 | `NEON_AUTH_BASE_URL` | unset | Managed Neon Auth URL; required when `AUTH_PROVIDER=neon` |
 | `NEON_AUTH_JWKS_URL` | `<NEON_AUTH_BASE_URL>/.well-known/jwks.json` | Optional explicit JWKS endpoint override |
+| `NEON_PROJECT_ID` | unset | Neon project ID; required for Neon account deletion |
+| `NEON_BRANCH_ID` | unset | Neon branch ID; required for Neon account deletion |
+| `NEON_API_KEY` | unset | Server-side Neon API key; required for Neon account deletion; never expose to frontend |
 | `HENRIK_API_KEY` | unset | Server-side API key for live Valorant profile and match data |
 | `RIOT_API_KEY` | unset | Server-side API key for League of Legends data |
 | `YOUTUBE_API_KEY` | unset | Server-side YouTube Data API key for approved-channel learning resources |
@@ -137,6 +140,8 @@ uvicorn app.main:app --reload --env-file .env
 ## Authentication behavior
 
 > The Next.js frontend uses Neon Managed Better Auth. Set `AUTH_PROVIDER=neon` on FastAPI to verify Neon EdDSA bearer JWTs through the Neon JWKS endpoint. `AUTH_PROVIDER=legacy` preserves the existing FastAPI HS256 cookie auth during migration.
+
+Account deletion in Neon mode also requires `NEON_PROJECT_ID`, `NEON_BRANCH_ID`, and `NEON_API_KEY`. Keep the API key only in the API server's environment. The API verifies the configured project and branch before removing app data, then deletes the Neon Auth user using the subject from the verified bearer token.
 
 - For the full browser dashboard, configure `AUTH_PROVIDER=neon` and the same
   `NEON_AUTH_BASE_URL` in both `api/.env` and `frontend/.env.local`. Set

@@ -12,9 +12,9 @@ import {
 } from "../../lib/auth/errors";
 
 type AuthMode = "login" | "register";
-type AuthFormProps = { mode: AuthMode };
+type AuthFormProps = { mode: AuthMode; accountDeleted?: boolean };
 
-export default function AuthForm({ mode }: AuthFormProps) {
+export default function AuthForm({ mode, accountDeleted = false }: AuthFormProps) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -84,6 +84,11 @@ export default function AuthForm({ mode }: AuthFormProps) {
 
   return (
     <form className="auth-form" onSubmit={handleSubmit}>
+      {accountDeleted && (
+        <p className="form-success" role="status">
+          Your Benchmark.gg profile and sign-in account have been deleted.
+        </p>
+      )}
       {isRegister && (
         <>
           <label className="form-field">

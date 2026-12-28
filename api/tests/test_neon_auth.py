@@ -217,9 +217,117 @@ def test_deleted_neon_identity_cannot_be_materialized_again(monkeypatch) -> None
 
 
 def test_deleting_neon_user_records_identity_tombstone(monkeypatch) -> None:
+    import app.routers.auth as auth_router
     from app.core.database import get_db
     from app.main import app
     from app.models import DeletedNeonIdentity
+    from app.services.neon_management import NeonManagementConfig
+
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+    token, jwks, user_id = create_neon_token()
+    subject_hash = sha256(user_id.encode("utf-8")).hexdigest()
+    monkeypatch.setattr(deps, "AUTH_PROVIDER", "neon")
+    monkeypatch.setattr(deps, "get_neon_jwks", lambda: jwks)
+    deleted_user_ids = []
+    management_config = NeonManagementConfig("test-project", "br-test-branch", "test-api-key")
+    monkeypatch.setattr(auth_router, "get_neon_management_config", lambda: management_config)
+    monkeypatch.setattr(auth_router, "verify_neon_management_target", lambda config: None)
+    monkeypatch.setattr(
+        auth_router,
+        "delete_neon_auth_user",
+        lambda config, neon_user_id: deleted_user_ids.append(neon_user_id),
+    )
+
+    def override_get_db():
+        with SessionLocal() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(app) as client:
+            headers = {"Authorization": f"Bearer {token}"}
+            deleted = client.request(
+                "DELETE",
+                "/auth/me",
+                headers=headers,
+                json={"user_id": "untrusted-client-id"},
+            )
+            assert deleted.status_code == 204
+            assert client.get("/auth/me", headers=headers).status_code == 410
+
+        with SessionLocal() as db:
+            assert db.get(DeletedNeonIdentity, subject_hash) is not None
+        assert deleted_user_ids == [user_id]
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        Base.metadata.drop_all(bind=engine)
+
+
+def test_neon_delete_can_retry_after_management_api_failure(monkeypatch) -> None:
+    import app.routers.auth as auth_router
+    from app.core.database import get_db
+    from app.main import app
+    from app.models import DeletedNeonIdentity, User
+    from app.services.neon_management import NeonManagementConfig, NeonManagementError
+
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+    token, jwks, user_id = create_neon_token()
+    subject_hash = sha256(user_id.encode("utf-8")).hexdigest()
+    monkeypatch.setattr(deps, "AUTH_PROVIDER", "neon")
+    monkeypatch.setattr(deps, "get_neon_jwks", lambda: jwks)
+    management_config = NeonManagementConfig("test-project", "br-test-branch", "test-api-key")
+    monkeypatch.setattr(auth_router, "get_neon_management_config", lambda: management_config)
+    monkeypatch.setattr(auth_router, "verify_neon_management_target", lambda config: None)
+    attempts = []
+
+    def delete_neon_user(config, neon_user_id):
+        attempts.append(neon_user_id)
+        if len(attempts) == 1:
+            raise NeonManagementError("temporary test failure")
+
+    monkeypatch.setattr(auth_router, "delete_neon_auth_user", delete_neon_user)
+
+    def override_get_db():
+        with SessionLocal() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(app) as client:
+            headers = {"Authorization": f"Bearer {token}"}
+            failed = client.delete("/auth/me", headers=headers)
+            assert failed.status_code == 502
+
+            with SessionLocal() as db:
+                assert db.get(User, user_id) is None
+                assert db.get(DeletedNeonIdentity, subject_hash) is not None
+
+            retried = client.delete("/auth/me", headers=headers)
+            assert retried.status_code == 204
+            assert attempts == [user_id, user_id]
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        Base.metadata.drop_all(bind=engine)
+
+
+def test_missing_neon_management_config_prevents_app_data_deletion(monkeypatch) -> None:
+    import app.routers.auth as auth_router
+    from app.core.database import get_db
+    from app.main import app
+    from app.models import DeletedNeonIdentity, User
+    from app.services.neon_management import NeonManagementConfigurationError
 
     engine = create_engine(
         "sqlite://",
@@ -233,6 +341,15 @@ def test_deleting_neon_user_records_identity_tombstone(monkeypatch) -> None:
     monkeypatch.setattr(deps, "AUTH_PROVIDER", "neon")
     monkeypatch.setattr(deps, "get_neon_jwks", lambda: jwks)
 
+    def missing_config():
+        raise NeonManagementConfigurationError("missing Neon management configuration")
+
+    monkeypatch.setattr(auth_router, "get_neon_management_config", missing_config)
+    def unexpected_target_check(config):
+        raise AssertionError("target check ran without configuration")
+
+    monkeypatch.setattr(auth_router, "verify_neon_management_target", unexpected_target_check)
+
     def override_get_db():
         with SessionLocal() as db:
             yield db
@@ -240,13 +357,12 @@ def test_deleting_neon_user_records_identity_tombstone(monkeypatch) -> None:
     app.dependency_overrides[get_db] = override_get_db
     try:
         with TestClient(app) as client:
-            headers = {"Authorization": f"Bearer {token}"}
-            deleted = client.delete("/auth/me", headers=headers)
-            assert deleted.status_code == 204
-            assert client.get("/auth/me", headers=headers).status_code == 410
+            response = client.delete("/auth/me", headers={"Authorization": f"Bearer {token}"})
 
+        assert response.status_code == 503
         with SessionLocal() as db:
-            assert db.get(DeletedNeonIdentity, subject_hash) is not None
+            assert db.get(User, user_id) is not None
+            assert db.get(DeletedNeonIdentity, subject_hash) is None
     finally:
         app.dependency_overrides.pop(get_db, None)
         Base.metadata.drop_all(bind=engine)

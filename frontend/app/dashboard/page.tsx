@@ -30,6 +30,7 @@ export default function DashboardPage() {
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [savingTheme, setSavingTheme] = useState(false);
   const [game, setGame] = useState<GameKey>("valorant");
 
   useEffect(() => {
@@ -142,6 +143,29 @@ export default function DashboardPage() {
     }
   }
 
+  async function toggleTheme() {
+    if (!profile || savingTheme) return;
+
+    const previousProfile = profile;
+    const nextTheme = profile.theme === "dark" ? "light" : "dark";
+    setProfile({ ...profile, theme: nextTheme });
+    setSavingTheme(true);
+    setError("");
+
+    try {
+      const updated = await apiFetch<AccountProfile>("/auth/me/profile", {
+        method: "PATCH",
+        body: JSON.stringify({ theme: nextTheme }),
+      });
+      setProfile(updated);
+    } catch (caughtError) {
+      setProfile(previousProfile);
+      setError(caughtError instanceof Error ? caughtError.message : "Could not save your theme preference.");
+    } finally {
+      setSavingTheme(false);
+    }
+  }
+
   if (loading) {
     return <main className="dashboard-page"><p className="dashboard-status">Loading your profile…</p></main>;
   }
@@ -185,6 +209,30 @@ export default function DashboardPage() {
               </span>
               <span className="header-email">{profile?.display_name || user.email}</span>
             </Link>
+            <button
+              aria-checked={profile?.theme === "dark"}
+              aria-label={profile?.theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              className="theme-switch"
+              disabled={!profile || savingTheme}
+              onClick={() => void toggleTheme()}
+              role="switch"
+              type="button"
+            >
+              <span className="theme-switch-icon" data-active={profile?.theme === "light"} aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" focusable="false">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" />
+                </svg>
+              </span>
+              <span className="theme-switch-track" aria-hidden="true">
+                <span className="theme-switch-thumb" />
+              </span>
+              <span className="theme-switch-icon" data-active={profile?.theme === "dark"} aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" focusable="false">
+                  <path d="M20.2 15.1A8.5 8.5 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z" />
+                </svg>
+              </span>
+            </button>
             <button className="text-button logout-button" onClick={logOut} type="button">
               Log out <span aria-hidden="true">↗</span>
             </button>

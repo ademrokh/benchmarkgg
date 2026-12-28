@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "../../../lib/auth/client";
 import { apiBaseUrl, apiFetch, clearBearerToken, getBearerToken } from "../../../lib/api";
-import { accountRoleLabel, type AccountProfile } from "../../../lib/account-profile";
+import {
+  accountRoleLabel,
+  type AccountProfile,
+} from "../../../lib/account-profile";
 import BrandMark from "../../components/brand-mark";
 import ProfileSettings from "../../components/profile-settings";
 
@@ -18,6 +21,8 @@ export default function ProfilePage() {
   const [error, setError] = useState("");
   const [deleteError, setDeleteError] = useState("");
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false);
   const [applicationDataDeleted, setApplicationDataDeleted] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -56,12 +61,33 @@ export default function ProfilePage() {
     };
   }, [router]);
 
-  async function deleteAccount() {
+  function beginAccountDeletion() {
     if (!window.confirm("Permanently delete your Benchmark.gg profile and all linked game data?")) return;
+    setDeleteError("");
+    setDeletePassword("");
+    setShowDeleteConfirmation(true);
+  }
 
+  async function deleteAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     setDeletingAccount(true);
     setDeleteError("");
     try {
+      if (!user || !deletePassword) {
+        throw new Error("Enter your current password to confirm account deletion.");
+      }
+
+      const reauthentication = await authClient.signIn.email({
+        email: user.email,
+        password: deletePassword,
+      });
+      if (reauthentication.error || !reauthentication.data?.user) {
+        throw new Error(
+          `Password verification failed: ${reauthentication.error?.message ?? "No user was returned."}`,
+        );
+      }
+      clearBearerToken();
+
       const bearerToken = await getBearerToken();
       if (!bearerToken) throw new Error("Your session expired. Log in again before deleting your account.");
 
@@ -72,7 +98,7 @@ export default function ProfilePage() {
           credentials: "include",
           cache: "no-store",
         });
-        if (response.status !== 204 && response.status !== 410) {
+        if (response.status !== 204) {
           let message = `Could not delete your Benchmark.gg data (HTTP ${response.status}).`;
           try {
             const body = (await response.json()) as { detail?: unknown };
@@ -85,22 +111,20 @@ export default function ProfilePage() {
         setApplicationDataDeleted(true);
       }
 
-      const deletion = await authClient.deleteUser({});
-      if (deletion.error) {
-        throw new Error(
-          `Your Benchmark.gg data was deleted, but the sign-in account could not be deleted: ${deletion.error.message}`,
-        );
-      }
-
-      await authClient.signOut();
+      const signOut = await authClient.signOut();
       clearBearerToken();
-      router.replace("/login");
+      if (signOut.error) {
+        throw new Error(`Your account was deleted, but sign-out failed: ${signOut.error.message}`);
+      }
+      setShowDeleteConfirmation(false);
+      router.replace("/login?account-deleted=1");
     } catch (caughtError) {
       setDeleteError(
         caughtError instanceof Error ? caughtError.message : "Could not complete account deletion.",
       );
     } finally {
       setDeletingAccount(false);
+      setDeletePassword("");
     }
   }
 
@@ -175,14 +199,41 @@ export default function ProfilePage() {
           </div>
           <div className="account-controls-actions">
             {deleteError && <p className="form-error" role="alert">{deleteError}</p>}
-            <button
-              className="button account-delete-button"
-              type="button"
-              disabled={deletingAccount}
-              onClick={() => void deleteAccount()}
-            >
-              {deletingAccount ? "Deleting account…" : "Delete account"}
-            </button>
+            {showDeleteConfirmation ? (
+              <form className="account-delete-confirmation" onSubmit={(event) => void deleteAccount(event)}>
+                <p className="form-info">
+                  Confirm your current password before any Benchmark.gg data is removed.
+                </p>
+                <label className="form-field">
+                  <span>Current password</span>
+                  <input
+                    autoComplete="current-password"
+                    onChange={(event) => setDeletePassword(event.target.value)}
+                    required
+                    type="password"
+                    value={deletePassword}
+                  />
+                </label>
+                <div className="account-delete-confirm-actions">
+                  <button className="button button-purple" type="button" disabled={deletingAccount}
+                    onClick={() => setShowDeleteConfirmation(false)}>
+                    Cancel
+                  </button>
+                  <button className="button account-delete-button" type="submit" disabled={deletingAccount}>
+                    {deletingAccount ? "Verifying and deleting…" : "Confirm deletion"}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <button
+                className="button account-delete-button"
+                type="button"
+                disabled={deletingAccount}
+                onClick={beginAccountDeletion}
+              >
+                Delete account
+              </button>
+            )}
           </div>
         </section>
       </main>

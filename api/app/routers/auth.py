@@ -3,30 +3,39 @@ from datetime import datetime, timezone
 from typing import Annotated
 
 import jwt
-from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy import delete, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import (
-    API_PUBLIC_URL,
     ACCESS_COOKIE,
     ACCESS_TOKEN_MINUTES,
-    COOKIE_SECURE,
+    API_PUBLIC_URL,
     COOKIE_SAMESITE,
+    COOKIE_SECURE,
     ENVIRONMENT,
     JWT_SECRET_KEY,
     REFRESH_COOKIE,
     REFRESH_TOKEN_DAYS,
 )
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, get_user_for_account_deletion
 from app.core.security import (
     create_access_token,
     create_email_verification_token,
     create_refresh_session,
-    hash_refresh_token,
     hash_password,
+    hash_refresh_token,
     verify_password,
 )
 from app.models import (
@@ -55,6 +64,13 @@ from app.services.avatar_storage import (
     encode_avatar,
     get_avatar_url,
     put_avatar,
+)
+from app.services.neon_management import (
+    NeonManagementConfigurationError,
+    NeonManagementError,
+    delete_neon_auth_user,
+    get_neon_management_config,
+    verify_neon_management_target,
 )
 from app.services.rate_limit import limiter
 
@@ -310,10 +326,24 @@ def delete_my_avatar(
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
 def delete_me(
     request: Request,
-    user: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User | None, Depends(get_user_for_account_deletion)],
     db: Annotated[Session, Depends(get_db)],
 ) -> Response:
-    if user.avatar_key is not None:
+    neon_user_id = getattr(getattr(request, "state", None), "neon_user_id", None)
+    management_config = None
+    if neon_user_id is not None:
+        try:
+            management_config = get_neon_management_config()
+            verify_neon_management_target(management_config)
+        except NeonManagementConfigurationError as exc:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+        except NeonManagementError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Neon account deletion was not started: {exc}",
+            ) from exc
+
+    if user is not None and user.avatar_key is not None:
         try:
             delete_avatar(user.id, user.avatar_key)
         except AvatarStorageError as exc:
@@ -321,77 +351,90 @@ def delete_me(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail=f"Could not delete the account avatar; account deletion was not completed. {exc}",
             ) from exc
-    try:
-        account_ids = list(db.scalars(select(GameAccount.id).where(GameAccount.user_id == user.id)).all())
-        if account_ids:
-            participant_rows = list(
-                db.execute(
-                    select(MatchParticipant.id, MatchParticipant.match_id).where(
-                        MatchParticipant.game_account_id.in_(account_ids)
+    if user is not None:
+        try:
+            account_ids = list(db.scalars(select(GameAccount.id).where(GameAccount.user_id == user.id)).all())
+            if account_ids:
+                participant_rows = list(
+                    db.execute(
+                        select(MatchParticipant.id, MatchParticipant.match_id).where(
+                            MatchParticipant.game_account_id.in_(account_ids)
+                        )
                     )
                 )
-            )
-            participant_ids = [participant_id for participant_id, _ in participant_rows]
-            match_ids = {match_id for _, match_id in participant_rows}
-            screenshot_match_ids = set(
-                db.scalars(
-                    select(Match.id).where(
-                        Match.id.in_(match_ids),
-                        Match.source == "screenshot",
-                    )
-                ).all()
-            )
+                participant_ids = [participant_id for participant_id, _ in participant_rows]
+                match_ids = {match_id for _, match_id in participant_rows}
+                screenshot_match_ids = set(
+                    db.scalars(
+                        select(Match.id).where(
+                            Match.id.in_(match_ids),
+                            Match.source == "screenshot",
+                        )
+                    ).all()
+                )
 
-            if screenshot_match_ids:
-                screenshot_participant_ids = select(MatchParticipant.id).where(
-                    MatchParticipant.match_id.in_(screenshot_match_ids)
-                )
-                db.execute(
-                    delete(MetricSnapshot).where(
-                        MetricSnapshot.participant_id.in_(screenshot_participant_ids)
-                    )
-                )
-                db.execute(
-                    delete(MatchParticipant).where(
+                if screenshot_match_ids:
+                    screenshot_participant_ids = select(MatchParticipant.id).where(
                         MatchParticipant.match_id.in_(screenshot_match_ids)
                     )
-                )
-                db.execute(delete(Match).where(Match.id.in_(screenshot_match_ids)))
-
-            if participant_ids:
-                db.execute(
-                    delete(MetricSnapshot).where(
-                        MetricSnapshot.participant_id.in_(participant_ids)
+                    db.execute(
+                        delete(MetricSnapshot).where(
+                            MetricSnapshot.participant_id.in_(screenshot_participant_ids)
+                        )
                     )
-                )
-                db.execute(delete(MatchParticipant).where(MatchParticipant.id.in_(participant_ids)))
-
-            provider_match_ids = match_ids - screenshot_match_ids
-            if provider_match_ids:
-                remaining_participant = select(MatchParticipant.id).where(
-                    MatchParticipant.match_id == Match.id
-                ).exists()
-                orphan_match_ids = db.scalars(
-                    select(Match.id).where(
-                        Match.id.in_(provider_match_ids),
-                        ~remaining_participant,
+                    db.execute(
+                        delete(MatchParticipant).where(
+                            MatchParticipant.match_id.in_(screenshot_match_ids)
+                        )
                     )
-                ).all()
-                if orphan_match_ids:
-                    db.execute(delete(Match).where(Match.id.in_(orphan_match_ids)))
+                    db.execute(delete(Match).where(Match.id.in_(screenshot_match_ids)))
 
-            db.execute(delete(Rating).where(Rating.game_account_id.in_(account_ids)))
-            db.execute(delete(GameAccount).where(GameAccount.id.in_(account_ids)))
+                if participant_ids:
+                    db.execute(
+                        delete(MetricSnapshot).where(
+                            MetricSnapshot.participant_id.in_(participant_ids)
+                        )
+                    )
+                    db.execute(delete(MatchParticipant).where(MatchParticipant.id.in_(participant_ids)))
 
-        db.execute(delete(RefreshSession).where(RefreshSession.user_id == user.id))
-        subject_hash = getattr(getattr(request, "state", None), "neon_subject_hash", None)
-        if subject_hash is not None:
-            db.add(DeletedNeonIdentity(subject_hash=subject_hash))
-        db.delete(user)
-        db.commit()
-    except SQLAlchemyError:
-        db.rollback()
-        raise
+                provider_match_ids = match_ids - screenshot_match_ids
+                if provider_match_ids:
+                    remaining_participant = select(MatchParticipant.id).where(
+                        MatchParticipant.match_id == Match.id
+                    ).exists()
+                    orphan_match_ids = db.scalars(
+                        select(Match.id).where(
+                            Match.id.in_(provider_match_ids),
+                            ~remaining_participant,
+                        )
+                    ).all()
+                    if orphan_match_ids:
+                        db.execute(delete(Match).where(Match.id.in_(orphan_match_ids)))
+
+                db.execute(delete(Rating).where(Rating.game_account_id.in_(account_ids)))
+                db.execute(delete(GameAccount).where(GameAccount.id.in_(account_ids)))
+
+            db.execute(delete(RefreshSession).where(RefreshSession.user_id == user.id))
+            subject_hash = getattr(getattr(request, "state", None), "neon_subject_hash", None)
+            if subject_hash is not None and db.get(DeletedNeonIdentity, subject_hash) is None:
+                db.add(DeletedNeonIdentity(subject_hash=subject_hash))
+            db.delete(user)
+            db.commit()
+        except SQLAlchemyError:
+            db.rollback()
+            raise
+
+    if management_config is not None and neon_user_id is not None:
+        try:
+            delete_neon_auth_user(management_config, neon_user_id)
+        except NeonManagementError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=(
+                    "Benchmark.gg data was deleted, but Neon Auth account deletion could not be confirmed. "
+                    f"Retry the deletion. {exc}"
+                ),
+            ) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
