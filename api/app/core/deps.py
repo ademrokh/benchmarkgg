@@ -80,11 +80,13 @@ def get_neon_current_user(request: Request, db: Session) -> User:
     if user is None:
         if not email:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Neon auth did not provide an email.")
+        display_name = str(claims.get("name") or "").strip() or None
         user = User(
             id=neon_user_id,
             email=email,
             password_hash="",
             role=role,
+            display_name=display_name,
             email_verified=bool(claims.get("emailVerified", claims.get("email_verified", False))),
         )
         db.add(user)

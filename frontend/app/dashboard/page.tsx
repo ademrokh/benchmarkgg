@@ -4,27 +4,21 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "../../lib/auth/client";
-import { apiBaseUrl, clearBearerToken, getBearerToken } from "../../lib/api";
+import { apiFetch, clearBearerToken } from "../../lib/api";
+import {
+  clearPendingSignupRole,
+  readPendingSignupRole,
+  type AccountProfile,
+  type SelfSelectableRole,
+} from "../../lib/account-profile";
 import GameSwitcher, { type GameKey } from "../components/game-switcher";
 import BrandMark from "../components/brand-mark";
 import LeagueWorkspace from "../components/league-workspace";
 import ValorantWorkspace from "../components/valorant-workspace";
 
-type User = { email: string; emailVerified: boolean; role?: string };
+type User = { email: string };
 
 const GAME_STORAGE_KEY = "benchmarkgg:selected-game";
-
-const GAME_COPY: Record<GameKey, { eyebrow: string; intro: string }> = {
-  valorant: {
-    eyebrow: "PLAYER PROFILE · VALORANT",
-    intro: "Link a Riot ID below to build your Valorant performance profile and find your next edge.",
-  },
-  league: {
-    eyebrow: "PLAYER PROFILE · LEAGUE OF LEGENDS",
-    intro:
-      "Link a Riot ID below to break down damage, CS, vision, KDA, champion pool, and lane matchups across your League games.",
-  },
-};
 
 function isGameKey(value: string | null): value is GameKey {
   return value === "valorant" || value === "league";
@@ -33,10 +27,8 @@ function isGameKey(value: string | null): value is GameKey {
 export default function DashboardPage() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [error, setError] = useState("");
-  const [deleteError, setDeleteError] = useState("");
-  const [deletingAccount, setDeletingAccount] = useState(false);
-  const [applicationDataDeleted, setApplicationDataDeleted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [game, setGame] = useState<GameKey>("valorant");
 
@@ -53,30 +45,49 @@ export default function DashboardPage() {
         }
 
         const sessionUser = result.data.user;
-        let role: string | undefined;
-
+        let accountProfile: AccountProfile | null = null;
         try {
-          const bearerToken = await getBearerToken();
-          if (bearerToken) {
-            const apiResponse = await fetch(`${apiBaseUrl}/auth/me`, {
-              headers: { Authorization: `Bearer ${bearerToken}` },
-              cache: "no-store",
-            });
-            if (apiResponse.ok) {
-              const apiUser = (await apiResponse.json()) as { role?: string };
-              role = apiUser.role;
+          accountProfile = await apiFetch<AccountProfile>("/auth/me");
+          let pendingRole: SelfSelectableRole | null = null;
+          try {
+            pendingRole = readPendingSignupRole(sessionUser.email);
+          } catch (caughtError) {
+            if (!cancelled) {
+              setError(
+                caughtError instanceof Error
+                  ? caughtError.message
+                  : "Could not read the saved signup role.",
+              );
             }
           }
-        } catch {
-          // API profile lookup is optional; keep the Neon Auth profile usable.
+          if (pendingRole) {
+            if (accountProfile.role !== pendingRole) {
+              accountProfile = await apiFetch<AccountProfile>("/auth/me/profile", {
+                method: "PATCH",
+                body: JSON.stringify({ role: pendingRole }),
+              });
+            }
+            clearPendingSignupRole(sessionUser.email);
+          }
+        } catch (caughtError) {
+          if (!cancelled) {
+            setError(
+              caughtError instanceof Error
+                ? caughtError.message
+                : "Could not load your account settings from the API.",
+            );
+          }
         }
 
         if (!cancelled) {
           setUser({
             email: sessionUser.email,
-            emailVerified: sessionUser.emailVerified,
-            role,
           });
+          setProfile(accountProfile);
+          if (accountProfile && isGameKey(accountProfile.preferred_game)) {
+            setGame(accountProfile.preferred_game);
+            window.localStorage.setItem(GAME_STORAGE_KEY, accountProfile.preferred_game);
+          }
         }
       } catch (caughtError) {
         if (!cancelled) {
@@ -101,9 +112,23 @@ export default function DashboardPage() {
     }
   }, []);
 
-  function selectGame(nextGame: GameKey) {
+  async function selectGame(nextGame: GameKey) {
+    const previousGame = game;
     setGame(nextGame);
     window.localStorage.setItem(GAME_STORAGE_KEY, nextGame);
+    if (!profile) return;
+    setError("");
+    try {
+      const updated = await apiFetch<AccountProfile>("/auth/me/profile", {
+        method: "PATCH",
+        body: JSON.stringify({ preferred_game: nextGame }),
+      });
+      setProfile(updated);
+    } catch (caughtError) {
+      setGame(previousGame);
+      window.localStorage.setItem(GAME_STORAGE_KEY, previousGame);
+      setError(caughtError instanceof Error ? caughtError.message : "Could not save your default game.");
+    }
   }
 
   async function logOut() {
@@ -114,54 +139,6 @@ export default function DashboardPage() {
       router.replace("/login");
     } catch {
       setError("We couldn’t log you out. Check the API connection and try again.");
-    }
-  }
-
-  async function deleteAccount() {
-    if (!window.confirm("Permanently delete your Benchmark.gg profile and all linked game data?")) return;
-
-    setDeletingAccount(true);
-    setDeleteError("");
-    try {
-      const bearerToken = await getBearerToken();
-      if (!bearerToken) throw new Error("Your session expired. Log in again before deleting your account.");
-
-      if (!applicationDataDeleted) {
-        const response = await fetch(`${apiBaseUrl}/auth/me`, {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${bearerToken}` },
-          credentials: "include",
-          cache: "no-store",
-        });
-        if (response.status !== 204 && response.status !== 410) {
-          let message = `Could not delete your Benchmark.gg data (HTTP ${response.status}).`;
-          try {
-            const body = (await response.json()) as { detail?: unknown };
-            if (typeof body.detail === "string") message = body.detail;
-          } catch {
-            message = `Could not delete your Benchmark.gg data (HTTP ${response.status}; invalid error response).`;
-          }
-          throw new Error(message);
-        }
-        setApplicationDataDeleted(true);
-      }
-
-      const deletion = await authClient.deleteUser({});
-      if (deletion.error) {
-        throw new Error(
-          `Your Benchmark.gg data was deleted, but the sign-in account could not be deleted: ${deletion.error.message}`,
-        );
-      }
-
-      await authClient.signOut();
-      clearBearerToken();
-      router.replace("/login");
-    } catch (caughtError) {
-      setDeleteError(
-        caughtError instanceof Error ? caughtError.message : "Could not complete account deletion.",
-      );
-    } finally {
-      setDeletingAccount(false);
     }
   }
 
@@ -180,11 +157,15 @@ export default function DashboardPage() {
 
   if (!user) return null;
 
-  const copy = GAME_COPY[game];
-  const avatarLetter = user.email.trim().slice(0, 1).toUpperCase() || "B";
+  const avatarLetter = (profile?.display_name?.trim().slice(0, 1) || user.email.trim().slice(0, 1) || "B")
+    .toUpperCase();
 
   return (
-    <>
+    <div
+      className="dashboard-shell"
+      data-density={profile?.dashboard_density ?? "comfortable"}
+      data-theme={profile?.theme ?? "light"}
+    >
       <header className="site-header dashboard-header app-header">
         <div className="app-header-inner">
           <Link className="wordmark" href="/">
@@ -193,10 +174,17 @@ export default function DashboardPage() {
           </Link>
           <div className="app-header-actions">
             <GameSwitcher game={game} onChange={selectGame} />
-            <div className="header-user" title={user.email}>
-              <span className="header-avatar" aria-hidden="true">{avatarLetter}</span>
-              <span className="header-email">{user.email}</span>
-            </div>
+            <Link
+              aria-label="Open profile and account settings"
+              className="header-user"
+              href="/dashboard/profile"
+              title="Profile and account settings"
+            >
+              <span className="header-avatar" aria-hidden="true">
+                {profile?.avatar_url ? <img src={profile.avatar_url} alt="" /> : avatarLetter}
+              </span>
+              <span className="header-email">{profile?.display_name || user.email}</span>
+            </Link>
             <button className="text-button logout-button" onClick={logOut} type="button">
               Log out <span aria-hidden="true">↗</span>
             </button>
@@ -205,46 +193,9 @@ export default function DashboardPage() {
       </header>
 
       <main className="dashboard-page">
-        <section className="dashboard-card dashboard-profile-card">
-          <div className="dashboard-profile-copy">
-            <p className="eyebrow"><span className="status-dot" /> {copy.eyebrow}</p>
-            <h1>You’re in. Let’s get to work.</h1>
-            <p className="dashboard-intro">{copy.intro}</p>
-          </div>
-          <div className="dashboard-profile-meta">
-            <dl className="profile-details">
-              <div><dt>EMAIL</dt><dd>{user.email}</dd></div>
-              <div><dt>ACCOUNT TYPE</dt><dd>{user.role ?? "Neon Auth account"}</dd></div>
-              <div><dt>EMAIL STATUS</dt><dd>{user.emailVerified ? "Verified" : "Verification required"}</dd></div>
-            </dl>
-            {error && <p className="form-error" role="alert">{error}</p>}
-          </div>
-        </section>
-
-        <section className="dashboard-card account-controls" aria-labelledby="account-controls-heading">
-          <div className="account-controls-copy">
-            <p className="panel-kicker">PRIVACY &amp; ACCOUNT</p>
-            <h2 id="account-controls-heading">Your profile is private</h2>
-            <p>
-              Only you can access your Benchmark.gg profile. Organization sharing is unavailable until
-              organization features exist.
-            </p>
-          </div>
-          <div className="account-controls-actions">
-            {deleteError && <p className="form-error" role="alert">{deleteError}</p>}
-            <button
-              className="button account-delete-button"
-              type="button"
-              disabled={deletingAccount}
-              onClick={() => void deleteAccount()}
-            >
-              {deletingAccount ? "Deleting account…" : "Delete account"}
-            </button>
-          </div>
-        </section>
-
+        {error && <p className="form-error dashboard-notice" role="alert">{error}</p>}
         {game === "league" ? <LeagueWorkspace /> : <ValorantWorkspace />}
       </main>
-    </>
+    </div>
   );
 }

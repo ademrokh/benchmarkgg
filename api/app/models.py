@@ -18,6 +18,13 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(20), default="casual", nullable=False)
+    display_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    bio: Mapped[str | None] = mapped_column(String(280), nullable=True)
+    avatar_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    preferred_game: Mapped[str] = mapped_column(String(20), default="valorant", nullable=False)
+    theme: Mapped[str] = mapped_column(String(10), default="light", nullable=False)
+    dashboard_density: Mapped[str] = mapped_column(String(20), default="comfortable", nullable=False)
+    email_product_updates: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

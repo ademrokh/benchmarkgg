@@ -4,6 +4,7 @@ import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { authClient } from "../../lib/auth/client";
+import { savePendingSignupRole, type SelfSelectableRole } from "../../lib/account-profile";
 import {
   getAuthErrorMessage,
   isAuthApiError,
@@ -16,7 +17,9 @@ type AuthFormProps = { mode: AuthMode };
 export default function AuthForm({ mode }: AuthFormProps) {
   const router = useRouter();
   const [email, setEmail] = useState("");
+  const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
+  const [role, setRole] = useState<SelfSelectableRole>("casual");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [unverifiedEmail, setUnverifiedEmail] = useState("");
@@ -26,16 +29,21 @@ export default function AuthForm({ mode }: AuthFormProps) {
     event.preventDefault();
     setError("");
     setUnverifiedEmail("");
+    if (isRegister && !displayName.trim()) {
+      setError("Enter a display name.");
+      setSubmitting(false);
+      return;
+    }
     setSubmitting(true);
 
     try {
       const result = isRegister
         ? await authClient.signUp.email({
-            email,
+            email: email.trim(),
             password,
-            name: email.split("@")[0] || email,
+            name: displayName.trim(),
           })
-        : await authClient.signIn.email({ email, password });
+        : await authClient.signIn.email({ email: email.trim(), password });
 
       if (result.error) {
         if (isEmailNotVerifiedError(result.error)) {
@@ -46,8 +54,12 @@ export default function AuthForm({ mode }: AuthFormProps) {
         return;
       }
 
+      if (isRegister) {
+        savePendingSignupRole(email, role);
+      }
+
       if (isRegister && result.data?.user && !result.data.user.emailVerified) {
-        router.push(`/verify-email?email=${encodeURIComponent(email)}&sent=1`);
+        router.push(`/verify-email?email=${encodeURIComponent(email.trim())}&sent=1`);
         return;
       }
     } catch (caughtError) {
@@ -72,6 +84,39 @@ export default function AuthForm({ mode }: AuthFormProps) {
 
   return (
     <form className="auth-form" onSubmit={handleSubmit}>
+      {isRegister && (
+        <>
+          <label className="form-field">
+            <span>Display name</span>
+            <input
+              autoComplete="nickname"
+              maxLength={80}
+              name="name"
+              onChange={(event) => setDisplayName(event.target.value)}
+              placeholder="How should we call you?"
+              required
+              type="text"
+              value={displayName}
+            />
+          </label>
+          <label className="form-field">
+            <span>Account role</span>
+            <select
+              name="role"
+              onChange={(event) => {
+                if (event.target.value === "casual" || event.target.value === "pro") {
+                  setRole(event.target.value);
+                }
+              }}
+              value={role}
+            >
+              <option value="casual">Player</option>
+              <option value="pro">Pro</option>
+            </select>
+            <small>Coach and organization roles require approval and aren’t available at signup.</small>
+          </label>
+        </>
+      )}
       <label className="form-field">
         <span>Email address</span>
         <input

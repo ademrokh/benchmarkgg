@@ -39,6 +39,11 @@ Configure the service through `api/.env`:
 | `HENRIK_API_KEY` | unset | Server-side API key for live Valorant profile and match data |
 | `RIOT_API_KEY` | unset | Server-side API key for League of Legends data |
 | `YOUTUBE_API_KEY` | unset | Server-side YouTube Data API key for approved-channel learning resources |
+| `NEON_STORAGE_ENDPOINT` | unset | Neon Object Storage S3 endpoint for the API server |
+| `NEON_STORAGE_ACCESS_KEY_ID` | unset | Server-side Neon Object Storage access key |
+| `NEON_STORAGE_SECRET_ACCESS_KEY` | unset | Server-side Neon Object Storage secret |
+| `NEON_STORAGE_REGION` | unset | Region for the Neon Object Storage branch |
+| `NEON_STORAGE_BUCKET` | `uploads` | Private bucket declared in `frontend/neon.ts` |
 
 Set `JWT_SECRET_KEY` to a unique random value of at least 32 characters for legacy authentication. Production
 requires `ENVIRONMENT=production`, `COOKIE_SECURE=true`, and `COOKIE_SAMESITE=none`.
@@ -87,6 +92,10 @@ alembic revision --autogenerate -m "describe the change"
 | `POST` | `/auth/refresh` | Rotate the refresh session |
 | `POST` | `/auth/logout` | Revoke the refresh session |
 | `GET` | `/auth/me` | Return the current authenticated user |
+| `PATCH` | `/auth/me/profile` | Update Player/Pro role, profile, and account preferences |
+| `POST` | `/auth/me/avatar` | Upload a private avatar image (JPEG, PNG, or WebP; max 5 MiB) |
+| `DELETE` | `/auth/me/avatar` | Remove the current user's avatar |
+| `DELETE` | `/auth/me` | Delete the current user's application data and account profile |
 | `GET` | `/auth/verify-email` | Verify an email-verification token |
 | `GET` | `/accounts` | List the signed-in user's linked Riot accounts (optional `game` filter) |
 | `POST` | `/accounts` | Link a Riot ID for `valorant` or `league` |
@@ -135,8 +144,20 @@ uvicorn app.main:app --reload --env-file .env
 - `AUTH_PROVIDER=legacy` is suitable for API-only development and tests; the
   Neon-authenticated dashboard sends Neon bearer tokens and cannot use legacy
   authentication mode.
-- In `legacy` mode, public registration creates a `casual` account and passwords are hashed with Argon2.
+- Signup offers Player (`casual`) and Pro roles. Coach and organization roles are
+  not self-selectable. Legacy registration accepts only those same two roles.
 - In `neon` mode, sign-up and password management remain in Neon Managed Auth.
+- Account profiles remain private. Display name, bio, role, default game, theme,
+  dashboard density, and an opt-in product-update email preference are stored in
+  the application database. The email preference defaults off; email delivery is
+  not configured.
+- `frontend/neon.ts` declares the `uploads` bucket as private. Configure
+  `NEON_STORAGE_ENDPOINT`, `NEON_STORAGE_ACCESS_KEY_ID`,
+  `NEON_STORAGE_SECRET_ACCESS_KEY`, and `NEON_STORAGE_REGION` in the API
+  environment from the Neon Console's Storage connection details. Keep these
+  credentials server-side; the API validates and re-encodes uploads, stores
+  owner-derived object keys, and returns short-lived signed reads only to the
+  account owner. Account deletion also removes the avatar object.
 - Legacy access cookies expire after 15 minutes and refresh sessions rotate and expire after seven days.
 - Cookies are HTTP-only; local development uses `SameSite=Lax`, while production defaults to `Secure` and `SameSite=None` for cross-site frontend/API deployments.
 - Email-verification links expire after 24 hours and are logged only in development. A production email delivery provider remains unconfigured.

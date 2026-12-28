@@ -8,6 +8,18 @@ NEON_AUTH_BASE_URL = os.getenv("NEON_AUTH_BASE_URL", "").rstrip("/")
 RIOT_API_KEY = os.getenv("RIOT_API_KEY", "").strip()
 HENRIK_API_KEY = os.getenv("HENRIK_API_KEY", "").strip()
 YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY", "").strip()
+NEON_STORAGE_ENDPOINT = (
+    os.getenv("NEON_STORAGE_ENDPOINT") or os.getenv("AWS_ENDPOINT_URL_S3", "")
+).strip()
+NEON_STORAGE_ACCESS_KEY_ID = (
+    os.getenv("NEON_STORAGE_ACCESS_KEY_ID") or os.getenv("AWS_ACCESS_KEY_ID", "")
+).strip()
+NEON_STORAGE_SECRET_ACCESS_KEY = os.getenv(
+    "NEON_STORAGE_SECRET_ACCESS_KEY",
+    "",
+).strip() or os.getenv("AWS_SECRET_ACCESS_KEY", "").strip()
+NEON_STORAGE_REGION = (os.getenv("NEON_STORAGE_REGION") or os.getenv("AWS_REGION", "")).strip()
+NEON_STORAGE_BUCKET = os.getenv("NEON_STORAGE_BUCKET", "uploads").strip()
 VALORANT_PROVIDER = os.getenv("VALORANT_PROVIDER", "henrik").lower()
 RIOT_API_USER_AGENT = os.getenv(
     "RIOT_API_USER_AGENT",

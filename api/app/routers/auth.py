@@ -1,8 +1,9 @@
 import logging
 from datetime import datetime, timezone
+from typing import Annotated
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
 from sqlalchemy import delete, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -38,7 +39,23 @@ from app.models import (
     RefreshSession,
     User,
 )
-from app.schemas import LoginRequest, MessageResponse, RegisterRequest, UserResponse
+from app.schemas import (
+    LoginRequest,
+    MessageResponse,
+    RegisterRequest,
+    UserProfileResponse,
+    UserProfileUpdate,
+    UserResponse,
+)
+from app.services.avatar_storage import (
+    MAX_AVATAR_BYTES,
+    AvatarStorageError,
+    InvalidAvatarError,
+    delete_avatar,
+    encode_avatar,
+    get_avatar_url,
+    put_avatar,
+)
 from app.services.rate_limit import limiter
 
 logger = logging.getLogger(__name__)
@@ -92,7 +109,12 @@ def register(
     if existing_user is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists.")
 
-    user = User(email=email, password_hash=hash_password(payload.password), role="casual")
+    user = User(
+        email=email,
+        password_hash=hash_password(payload.password),
+        role=payload.role.value,
+        display_name=payload.display_name,
+    )
     db.add(user)
     db.flush()
     issue_auth_session(response, user, db)
@@ -184,17 +206,121 @@ def logout(
     return response
 
 
-@router.get("/me", response_model=UserResponse)
-def me(user: User = Depends(get_current_user)) -> User:
-    return user
+def profile_response(user: User) -> UserProfileResponse:
+    response = UserProfileResponse.model_validate(user)
+    if user.avatar_key is None:
+        return response
+    try:
+        avatar_url = get_avatar_url(user.id, user.avatar_key)
+    except AvatarStorageError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    return response.model_copy(update={"avatar_url": avatar_url})
+
+
+@router.get("/me", response_model=UserProfileResponse)
+def me(user: Annotated[User, Depends(get_current_user)]) -> UserProfileResponse:
+    return profile_response(user)
+
+
+@router.patch("/me/profile", response_model=UserProfileResponse)
+def update_me(
+    payload: UserProfileUpdate,
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> UserProfileResponse:
+    updates = payload.model_dump(exclude_unset=True, mode="json")
+    requested_role = updates.pop("role", None)
+    if requested_role is not None:
+        if user.role not in {"casual", "pro"}:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only Player and Pro account roles can be changed by the account owner.",
+            )
+        user.role = requested_role
+
+    for field, value in updates.items():
+        setattr(user, field, value)
+
+    try:
+        db.commit()
+        db.refresh(user)
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+    return profile_response(user)
+
+
+@router.post("/me/avatar", response_model=UserProfileResponse)
+async def upload_my_avatar(
+    file: Annotated[UploadFile, File()],
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> UserProfileResponse:
+    try:
+        raw_image = await file.read(MAX_AVATAR_BYTES + 1)
+    finally:
+        await file.close()
+
+    if len(raw_image) > MAX_AVATAR_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Avatar images must be 5 MiB or smaller.",
+        )
+    try:
+        image = encode_avatar(raw_image, file.content_type or "")
+    except InvalidAvatarError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+
+    try:
+        user.avatar_key = put_avatar(user.id, image)
+    except AvatarStorageError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    try:
+        db.commit()
+        db.refresh(user)
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+    return profile_response(user)
+
+
+@router.delete("/me/avatar", response_model=UserProfileResponse)
+def delete_my_avatar(
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> UserProfileResponse:
+    if user.avatar_key is not None:
+        try:
+            delete_avatar(user.id, user.avatar_key)
+        except AvatarStorageError as exc:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+        user.avatar_key = None
+        try:
+            db.commit()
+            db.refresh(user)
+        except SQLAlchemyError:
+            db.rollback()
+            raise
+    return profile_response(user)
 
 
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
 def delete_me(
     request: Request,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
 ) -> Response:
+    if user.avatar_key is not None:
+        try:
+            delete_avatar(user.id, user.avatar_key)
+        except AvatarStorageError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Could not delete the account avatar; account deletion was not completed. {exc}",
+            ) from exc
     try:
         account_ids = list(db.scalars(select(GameAccount.id).where(GameAccount.user_id == user.id)).all())
         if account_ids:
