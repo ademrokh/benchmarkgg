@@ -518,7 +518,7 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
 
       <p className="source-note">
         <strong>Data source:</strong> {stats.data_source_label}
-        {rating ? `. Benchmark reference: ${rating.benchmark_note}` : ""}
+        {rating ? `. Personal baseline: ${rating.benchmark_note}` : ""}
       </p>
 
       <div className="report-grid">
@@ -600,7 +600,7 @@ function ValorantReport({ accountId, refreshKey }: { accountId: string; refreshK
                       {formatNumber(metric.value, 2)}
                       {metric.unit === "%" ? "%" : metric.unit === "ACS" || metric.unit === "ADR" ? ` ${metric.unit}` : ""}
                     </span>
-                    <span className="metric-percentile">P{formatNumber(metric.percentile, 0)}</span>
+                    <span className="metric-percentile">Personal P{formatNumber(metric.percentile, 0)}</span>
                   </li>
                 ))}
               </ul>

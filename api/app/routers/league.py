@@ -29,6 +29,7 @@ from app.providers.base import (
 from app.routers.accounts import get_owned_account
 from app.schemas import LeagueSyncRequest
 from app.services.rate_limit import limiter
+from app.services.rating import public_rating_config
 from app.services.weakness import (
     WeaknessResponse,
     build_weakness_response,
@@ -93,7 +94,7 @@ def _translate_provider_error(exc: Exception) -> HTTPException:
 
 @router.get("/rating-config")
 def rating_config() -> dict:
-    return LEAGUE_RATING_CONFIG
+    return public_rating_config(LEAGUE_RATING_CONFIG)
 
 
 @router.post(

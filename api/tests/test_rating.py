@@ -1,7 +1,16 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from app.games.valorant.config import VALORANT_RATING_CONFIG
-from app.services.rating import compute_rating, percentile_from_points
+from app.providers.base import NormalizedMatch
+from app.services.rating import (
+    InsufficientPersonalHistoryError,
+    compute_personal_rating_from_matches,
+    compute_rating,
+    percentile_from_points,
+    personal_percentile_from_history,
+)
 
 
 def test_percentile_interpolation_and_clamping() -> None:
@@ -82,3 +91,80 @@ def test_rating_engine_requires_all_metrics() -> None:
     metrics.pop("acs")
     with pytest.raises(ValueError, match="acs"):
         compute_rating(metrics, VALORANT_RATING_CONFIG)
+
+
+def test_personal_percentile_uses_midrank_and_inverts_lower_is_better() -> None:
+    references = [1.0, 2.0, 2.0, 4.0]
+    assert personal_percentile_from_history(2.0, references) == 50.0
+    assert personal_percentile_from_history(3.0, references) == 75.0
+    assert personal_percentile_from_history(3.0, references, "lower") == 25.0
+
+
+def test_personal_rating_compares_latest_five_to_rolling_prior_windows() -> None:
+    matches = [
+        NormalizedMatch(
+            game="valorant",
+            provider="henrik",
+            external_id=f"match-{index}",
+            player_ref="player",
+            queue="competitive",
+            map_name="Ascent",
+            character="Jett",
+            played_at=datetime(2026, 1, 1, tzinfo=UTC) + timedelta(days=index),
+            kills=index if index < 10 else 5,
+            deaths=index if index < 10 else 5,
+        )
+        for index in range(15)
+    ]
+    config = {
+        "categories": {
+            "sample": {
+                "label": "Sample",
+                "weight": 1.0,
+                "metrics": [
+                    {"key": "kills", "weight": 0.5},
+                    {"key": "deaths", "weight": 0.5, "direction": "lower"},
+                ],
+            }
+        }
+    }
+
+    def metrics_for_matches(window: list[NormalizedMatch]) -> dict[str, float]:
+        return {
+            "kills": sum(match.kills for match in window) / len(window),
+            "deaths": sum(match.deaths for match in window) / len(window),
+        }
+
+    result = compute_personal_rating_from_matches(matches, config, metrics_for_matches)
+    metric_results = {metric["key"]: metric for metric in result["categories"]["sample"]["metrics"]}
+
+    assert metric_results["kills"]["percentile"] == 58.33
+    assert metric_results["deaths"]["percentile"] == 41.67
+    assert result["source"] == "account_personal_history"
+    assert result["version"] == "personal-v1"
+    assert "latest 5 eligible matches" in result["benchmark_note"]
+    assert "6 earlier rolling 5-match windows" in result["benchmark_note"]
+
+
+def test_personal_rating_requires_five_current_and_ten_prior_matches() -> None:
+    matches = [
+        NormalizedMatch(
+            game="valorant",
+            provider="henrik",
+            external_id=f"match-{index}",
+            player_ref="player",
+            queue="competitive",
+            map_name="Ascent",
+            character="Jett",
+            played_at=datetime(2026, 1, 1, tzinfo=UTC) + timedelta(days=index),
+            kills=10,
+            deaths=5,
+        )
+        for index in range(14)
+    ]
+    with pytest.raises(InsufficientPersonalHistoryError, match="at least 10 earlier matches"):
+        compute_personal_rating_from_matches(
+            matches,
+            {"categories": {}},
+            lambda window: {"kills": 10.0},
+        )

@@ -11,6 +11,7 @@ from sqlalchemy.pool import StaticPool
 from app.core.database import Base, get_db
 from app.games.league.config import LEAGUE_RATING_CONFIG
 from app.games.league.riot_provider import RiotLeagueProvider
+from app.games.league.service import _persist_match
 from app.games.league.metrics import (
     aggregate_by_champion,
     aggregate_by_role,
@@ -23,6 +24,7 @@ from app.games.league.metrics import (
 )
 from app.games.valorant.riot_provider import RiotApiClient
 from app.main import app
+from app.models import GameAccount
 from app.providers.base import NormalizedMatch
 from app.routers.league import get_league_provider
 from app.services.rate_limit import limiter
@@ -352,7 +354,7 @@ def test_league_account_linking_ownership_and_sync_stats_rating() -> None:
             assert sync_body["matches_stored"] == len(MATCHES)
             assert sync_body["matches_existing"] == 0
             assert sync_body["profile_game_name"] == "HiddenJuke"
-            assert sync_body["rating_overall"] is not None
+            assert sync_body["rating_overall"] is None
             assert sync_body["summoner_level"] == 250
             assert sync_body["profile_icon_id"] == 4568
             assert sync_body["ranked"]["ranked_solo"]["tier"] == "Gold"
@@ -416,11 +418,19 @@ def test_league_account_linking_ownership_and_sync_stats_rating() -> None:
             empty_filter = client.get(f"/league/accounts/{account_id}/stats", params={"queue": "aram"})
             assert empty_filter.status_code == 404
 
+            with TestSession() as db:
+                account = db.get(GameAccount, account_id)
+                assert account is not None
+                for index in range(7):
+                    _persist_match(db, account, make_match(100 + index, MATCHES[index]))
+                db.commit()
+
             rating = client.get(f"/league/accounts/{account_id}/rating")
             assert rating.status_code == 200, rating.text
             rating_body = rating.json()
             assert rating_body["game"] == "league"
-            assert rating_body["overall"] == sync_body["rating_overall"]
+            assert rating_body["source"] == "account_personal_history"
+            assert rating_body["version"] == "personal-v1"
             assert set(rating_body["categories"]) == {"combat", "farming", "vision", "consistency", "impact"}
             assert rating_body["categories"]["combat"]["metrics"]
             assert "Overall" in rating_body["explanation"]
@@ -454,6 +464,7 @@ def test_league_account_linking_ownership_and_sync_stats_rating() -> None:
             assert config.status_code == 200
             assert config.json()["game"] == "league"
             assert "combat" in config.json()["categories"]
+            assert "points" not in config.json()["categories"]["combat"]["metrics"][0]
 
             client.post("/auth/logout")
             register(client, "intruder@example.com")

@@ -67,6 +67,7 @@ from app.providers.base import (
 from app.routers.accounts import get_owned_account
 from app.schemas import ValorantSyncRequest
 from app.services.rate_limit import limiter
+from app.services.rating import public_rating_config
 from app.services.scoreboard_analysis import (
     InvalidScoreboardAnalysisContext,
     ScoreboardAnalysisNotConfigured,
@@ -564,7 +565,7 @@ def _translate_provider_error(exc: Exception) -> HTTPException:
 
 @router.get("/rating-config")
 def rating_config() -> dict:
-    return VALORANT_RATING_CONFIG
+    return public_rating_config(VALORANT_RATING_CONFIG)
 
 
 @router.post(

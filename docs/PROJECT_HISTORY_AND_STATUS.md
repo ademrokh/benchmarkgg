@@ -355,12 +355,13 @@ Valorant v1 categories:
 
 League v1 categories are configured in `api/app/games/league/config.py`.
 
-Important limitation:
+Current rating behavior:
 
-- The current reference points are transparent configured estimates.
-- They are not measured rank distributions.
-- `benchmarks` is ready for future calibrated population data.
-- Recalibration is required before presenting the ratings as empirically measured benchmarks.
+- Ratings use each account's own history, partitioned by game and queue; no population percentile or cross-account comparison is presented.
+- The latest 5 eligible matches are compared with rolling 5-match windows from up to 15 earlier eligible matches. At least 10 earlier matches (6 rolling windows) are required.
+- Percentiles use mid-ranks for ties and invert lower-is-better metrics. If history or measured metrics are insufficient, the rating is unavailable rather than falling back to configured population estimates.
+- Static configured points are omitted from public rating configuration responses. Old persisted ratings without the personal-history source/version are not used for weakness insights.
+- A local aggregate check on 2026-12-28 found one owner per game, 40 Henrik Valorant matches plus one screenshot match, 20 Riot League matches, and no `benchmarks` rows. The user chose private personal baselines instead of population calibration.
 
 ## 10. API Surface
 
@@ -456,7 +457,7 @@ Docker runtime was not live-verified in the repository session.
 
 `.github/workflows/ci.yml` runs backend lint/tests and frontend lint/typecheck/build.
 
-GitHub Actions execution was not live-verified in the repository session.
+GitHub Actions runs confirm checkout works with the repository's SHA-256 object format; the latest run's frontend job passed. Its API job failed because the shared in-memory auth rate-limit bucket leaked across tests, not because of hashing. Added an autouse test fixture to reset limiter state between tests. Local CI-equivalent verification passed: 91 API tests and Ruff. A remote Actions run after pushing this fix is still pending.
 
 ## 12. Verification Results
 
@@ -481,6 +482,13 @@ The live provider verification performed on 2026-12-19 confirmed:
 - Riot League account/match-list access.
 - Full League backend sync/persistence/rating path.
 
+Additional live provider verification on 2026-12-28:
+
+- The authenticated dashboard displayed learning-resource recommendations for Valorant and League of Legends.
+- After evicting exactly one League search-cache entry, the running API repopulated it with HTTP 200, confirming a fresh YouTube Data API search succeeded without an authorization or quota error.
+- This confirms quota was available for that request; the app does not expose the remaining daily quota, which must be checked in Google Cloud Console.
+- No API key was inspected or displayed. The user's prior Valorant workspace selection was restored after the check.
+
 The live checks did not verify:
 
 - Deployed Vercel/Neon/API configuration.
@@ -491,7 +499,7 @@ The live checks did not verify:
 - Full historical match synchronization.
 - Riot Valorant personal match history.
 - Riot RSO ownership verification.
-- Benchmark recalibration.
+- A representative multi-account population dataset; this is not required by the accepted personal-rating design.
 
 ## 13. Known Limitations and Remaining Work
 
@@ -505,14 +513,15 @@ The live checks did not verify:
 
 ### Analytics and ratings
 
-- Rating reference points are configured estimates, not measured distributions.
-- Benchmark recalibration is needed.
+- Personal ratings require 5 scored matches and at least 10 earlier eligible matches from the same account/game/queue; otherwise the rating is unavailable.
+- Personal-history percentiles describe relative performance across an account's own rolling windows and must not be interpreted as population ranks or compared across accounts.
 - Timeline-dependent categories are explicitly estimated.
-- Full historical sync and benchmark population data are not present.
+- Complete historical sync is not guaranteed; the current personal window only includes matches available to the account.
 
 ### Reliability and security
 
 - Sync endpoints have an in-memory per-user limit of five requests per minute; limiter state resets when the API process restarts.
+- Focused sync-rate-limit verification on 2026-12-28 passed (2 tests): the sixth request was rejected on both game routes, and forged Neon JWTs could not select a user bucket. Providers were mocked; no live sync was triggered. Multi-worker deployments would need shared limiter storage.
 - Production email delivery is not configured.
 - Live CORS/cookie behavior across deployed frontend/API origins remains to be verified.
 - Docker, CI, and remote deployment remain live-verification items.
@@ -522,12 +531,12 @@ The live checks did not verify:
 
 The tracker records the following as active or blocked:
 
-- Weakness detection and scoreboard AI analysis are in progress together.
+- US-11 weakness detection is complete for Valorant and League of Legends; US-13 scoreboard AI analysis is complete for saved Valorant scoreboard matches per user acceptance. League scoreboard analysis is outside the accepted US-13 scope.
 - Organizations/invitations.
 - Events/availability.
 - VOD review.
 
-Learning-resource recommendations, screenshot import, and deterministic rating-based weakness insights are implemented locally. The weakness dashboard review remains outstanding; deterministic insights do not fulfill the separate scoreboard AI analysis story. US-10 is done per user confirmation, and US-17 is discarded because it requires Riot RSO.
+Learning-resource recommendations, screenshot import, deterministic rating-based weakness insights, and Valorant saved-scoreboard AI analysis are implemented locally. US-10, US-11, and US-13 are done per user confirmation. US-17 is discarded because it requires Riot RSO.
 
 ## 14. Current Project Status
 
@@ -543,12 +552,12 @@ Learning-resource recommendations, screenshot import, and deterministic rating-b
 | Valorant analytics/dashboard | Implemented and tested |
 | League Riot provider | Implemented and live-verified |
 | League analytics/dashboard | Implemented and tested |
-| Explainable rating engine | Implemented; reference calibration pending |
+| Explainable rating engine | Implemented with account-private personal-history percentiles; population percentiles are not used |
 | US-10 account deletion | Done per user confirmation |
 | Valorant screenshot import | Implemented; authenticated browser confirmation pending |
-| Deterministic weakness insights | Implemented for both games; dashboard review in progress |
-| Learning resources | Implemented |
-| US-13 scoreboard AI | In progress; saved screenshot history is available, live OpenRouter key configuration pending |
+| Deterministic weakness insights (US-11) | Implemented for both games; done per user confirmation |
+| Learning resources | Implemented; one fresh League YouTube search succeeded on 2026-12-28; exact remaining quota not verified |
+| US-13 scoreboard AI | Done per user confirmation for Valorant saved-scoreboard analysis; live authenticated UI analysis verified on 2026-12-28 |
 | US-17 League support | Discarded per user decision (Riot RSO requirement) |
 | Organizations, events, and VOD | Blocked by backlog dependencies |
 
@@ -558,6 +567,7 @@ Learning-resource recommendations, screenshot import, and deterministic rating-b
 - [API README](../api/README.md) — API setup, configuration, endpoints, and auth behavior.
 - [Frontend README](../frontend/README.md) — frontend setup and Neon configuration.
 - [Project tracker](PROJECT_TRACKER.md) — story-level status and outstanding acceptance work.
+- [US-14–US-16 implementation guide](US14-US16_IMPLEMENTATION_GUIDE.md) — detailed plan for organizations, team events, and VOD review.
 - [Work summary and testing guide](WORK_SUMMARY_AND_TESTING_GUIDE.md) — detailed historical testing walkthrough.
 - [Valorant data source](valorant-data-source.md) — provider decision and Riot access limitations.
 - [League data source](league-data-source.md) — Riot endpoints, routing, analytics, and deferred RSO design.

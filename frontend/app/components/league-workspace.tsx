@@ -494,6 +494,7 @@ function LeagueReport({ accountId, refreshKey }: { accountId: string; refreshKey
   const [champion, setChampion] = useState("");
   const [stats, setStats] = useState<LeagueStats | null>(null);
   const [rating, setRating] = useState<LeagueRating | null>(null);
+  const [ratingError, setRatingError] = useState("");
   const [weaknesses, setWeaknesses] = useState<WeaknessResponse | null>(null);
   const [weaknessError, setWeaknessError] = useState("");
   const [championOptions, setChampionOptions] = useState<ChampionAggregate[]>([]);
@@ -535,26 +536,28 @@ function LeagueReport({ accountId, refreshKey }: { accountId: string; refreshKey
     ])
       .then(([statsResult, ratingResult, weaknessResult]) => {
         if (controller.signal.aborted) return;
-        if (statsResult.status === "fulfilled" && ratingResult.status === "fulfilled") {
+        if (statsResult.status === "fulfilled") {
           const statsData = statsResult.value;
           setStats(statsData);
-          setRating(ratingResult.value);
           setError("");
           if (!role && !champion) {
             setChampionOptions(statsData.by_champion);
             setRoleOptions(statsData.by_role);
           }
         } else {
-          const reason =
-            statsResult.status === "rejected"
-              ? statsResult.reason
-              : ratingResult.status === "rejected"
-                ? ratingResult.reason
-                : null;
           setStats(null);
-          setRating(null);
-          setError(reason instanceof Error ? reason.message : "Could not load League of Legends analysis.");
+          setError(
+            statsResult.reason instanceof Error
+              ? statsResult.reason.message
+              : "Could not load League of Legends analysis.",
+          );
         }
+        setRating(ratingResult.status === "fulfilled" ? ratingResult.value : null);
+        setRatingError(
+          ratingResult.status === "rejected" && ratingResult.reason instanceof Error
+            ? ratingResult.reason.message
+            : "",
+        );
         setWeaknesses(weaknessResult.status === "fulfilled" ? weaknessResult.value : null);
         setWeaknessError(
           weaknessResult.status === "rejected" && weaknessResult.reason instanceof Error
@@ -671,10 +674,11 @@ function LeagueReport({ accountId, refreshKey }: { accountId: string; refreshKey
 
       {loading && <p className="workspace-status">Loading League of Legends analysis…</p>}
 
-      {!loading && !error && stats && rating && summary && (
+      {!loading && !error && stats && summary && (
         <>
           <p className="source-note">
-            <strong>Data source:</strong> {stats.data_source_label}. Benchmark reference: {rating.benchmark_note}
+            <strong>Data source:</strong> {stats.data_source_label}
+            {rating ? `. Personal baseline: ${rating.benchmark_note}` : ""}
           </p>
 
           {stats.profile && (
@@ -714,7 +718,7 @@ function LeagueReport({ accountId, refreshKey }: { accountId: string; refreshKey
           )}
 
           <div className="report-grid">
-            <section className="panel rating-panel" aria-labelledby="league-rating-heading">
+            {rating ? <section className="panel rating-panel" aria-labelledby="league-rating-heading">
               <div className="panel-heading">
                 <div>
                   <p className="panel-kicker">EXPLAINABLE RATING · {rating.version.toUpperCase()}</p>
@@ -728,7 +732,12 @@ function LeagueReport({ accountId, refreshKey }: { accountId: string; refreshKey
               <RadarChart categories={rating.categories} />
               <p className="rating-explanation">{rating.explanation}</p>
               <p className="rating-formula">{rating.formula}</p>
-            </section>
+            </section> : (
+              <section className="panel rating-panel" aria-label="Rating unavailable">
+                <p className="panel-kicker">RATING UNAVAILABLE</p>
+                <p>{ratingError || "A personal rating is unavailable until enough eligible match history is available."}</p>
+              </section>
+            )}
 
             <section className="panel summary-panel" aria-labelledby="league-summary-heading">
               <div className="panel-heading">
@@ -757,7 +766,7 @@ function LeagueReport({ accountId, refreshKey }: { accountId: string; refreshKey
 
           <RatingWeaknessesPanel data={weaknesses} error={weaknessError} />
 
-          <section className="panel" aria-labelledby="league-categories-heading">
+          {rating && <section className="panel" aria-labelledby="league-categories-heading">
             <div className="panel-heading">
               <div>
                 <p className="panel-kicker">TRANSPARENT WEIGHTS</p>
@@ -788,7 +797,7 @@ function LeagueReport({ accountId, refreshKey }: { accountId: string; refreshKey
                               ? ` ${metric.unit}`
                               : ""}
                         </span>
-                        <span className="metric-percentile">P{formatNumber(metric.percentile, 0)}</span>
+                        <span className="metric-percentile">Personal P{formatNumber(metric.percentile, 0)}</span>
                       </li>
                     ))}
                   </ul>
@@ -796,7 +805,7 @@ function LeagueReport({ accountId, refreshKey }: { accountId: string; refreshKey
                 </article>
               ))}
             </div>
-          </section>
+          </section>}
 
           <section className="panel" aria-labelledby="league-coaching-heading">
             <div className="panel-heading">

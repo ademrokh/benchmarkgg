@@ -10,11 +10,12 @@ from __future__ import annotations
 
 VALORANT_RATING_CONFIG = {
     "game": "valorant",
-    "version": "v1",
-    "source": "configured_reference_estimates",
+    "version": "personal-v1",
+    "source": "account_personal_history",
     "benchmark_note": (
-        "Percentiles are interpolated from transparent reference points configured for v1. "
-        "They are not yet measured rank distributions and will be recalibrated with collected data."
+        "Scores compare the latest 5 eligible matches with earlier rolling 5-match windows from the same "
+        "account and queue. These are personal percentiles, not population percentiles, and are not "
+        "comparable across accounts."
     ),
     "categories": {
         "mechanics": {

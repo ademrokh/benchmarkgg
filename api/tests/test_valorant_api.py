@@ -1,20 +1,21 @@
 import asyncio
 from collections.abc import Generator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from app.core.database import Base, get_db
 from app.games.valorant.henrik_provider import HenrikValorantProvider
 from app.main import app
-from app.models import Rating
+from app.models import GameAccount, Rating
 from app.providers.base import (
     NormalizedMatch,
     PlayerProfile,
     ProviderAuthorizationError,
 )
 from app.routers.valorant import get_valorant_provider
+from app.games.valorant.service import _persist_match
 from app.services.rate_limit import limiter
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -290,14 +291,14 @@ def test_valorant_stats_filter_each_stored_queue_independently() -> None:
                 f"/valorant/accounts/{account_id}/rating",
                 params={"queue": "all", "start_date": "2026-01-02", "end_date": "2026-01-03"},
             )
-            assert date_rating.status_code == 200, date_rating.text
-            assert date_rating.json()["scope"] == "valorant:all:2026-01-02:2026-01-03"
+            assert date_rating.status_code == 404, date_rating.text
+            assert "At least 5 eligible matches" in date_rating.json()["detail"]
             date_weaknesses = client.get(
                 f"/valorant/accounts/{account_id}/weaknesses",
                 params={"queue": "all", "start_date": "2026-01-02", "end_date": "2026-01-03"},
             )
             assert date_weaknesses.status_code == 200, date_weaknesses.text
-            assert date_weaknesses.json()["scope"] == date_rating.json()["scope"]
+            assert date_weaknesses.json()["status"] == "insufficient_data"
             invalid_range = client.get(
                 f"/valorant/accounts/{account_id}/stats",
                 params={"start_date": "2026-01-04", "end_date": "2026-01-02"},
@@ -352,6 +353,28 @@ def test_valorant_weaknesses_use_persisted_rating() -> None:
                         explanation_json={},
                     )
                 )
+                db.commit()
+
+            legacy_response = client.get(
+                f"/valorant/accounts/{account_id}/weaknesses",
+                params={"queue": "all"},
+            )
+            assert legacy_response.status_code == 200
+            assert legacy_response.json()["status"] == "insufficient_data"
+
+            with TestSession() as db:
+                rating = db.scalar(
+                    select(Rating).where(
+                        Rating.game_account_id == account_id,
+                        Rating.game == "valorant",
+                        Rating.scope == "valorant:all",
+                    )
+                )
+                assert rating is not None
+                rating.explanation_json = {
+                    "source": "account_personal_history",
+                    "version": "personal-v1",
+                }
                 db.commit()
 
             response = client.get(
@@ -499,7 +522,7 @@ def test_valorant_sync_stats_and_rating_endpoints() -> None:
             assert sync_body["matches_fetched"] == 1
             assert sync_body["matches_stored"] == 1
             assert sync_body["profile_game_name"] == "TestPlayer"
-            assert sync_body["rating_overall"] is not None
+            assert sync_body["rating_overall"] is None
 
             details = client.get(
                 f"/valorant/accounts/{account_id}/matches/match-123/details"
@@ -546,8 +569,8 @@ def test_valorant_sync_stats_and_rating_endpoints() -> None:
                 f"/valorant/accounts/{account_id}/rating",
                 params={"queue": "all"},
             )
-            assert all_rating.status_code == 200
-            assert all_rating.json()["scope"] == "valorant:all"
+            assert all_rating.status_code == 404
+            assert "At least 5 eligible matches" in all_rating.json()["detail"]
 
             agent = stats_body["by_agent"][0]["agent"]
             filtered = client.get(
@@ -570,21 +593,14 @@ def test_valorant_sync_stats_and_rating_endpoints() -> None:
             assert empty_filter.status_code == 404
 
             rating = client.get(f"/valorant/accounts/{account_id}/rating")
-            assert rating.status_code == 200, rating.text
-            rating_body = rating.json()
-            assert rating_body["overall"] == sync_body["rating_overall"]
-            assert set(rating_body["categories"]) == {"mechanics", "macro", "game_sense", "consistency"}
-            assert rating_body["categories"]["mechanics"]["metrics"]
-            assert rating_body["categories"]["game_sense"]["estimated"] is True
-            assert "Overall" in rating_body["explanation"]
-            assert rating_body["categories"]["mechanics"]["explanation"].startswith("Mechanics =")
-            assert rating_body["benchmark_note"]
-            assert "HenrikDev" in rating_body["data_source_label"]
+            assert rating.status_code == 404
+            assert "At least 5 eligible matches" in rating.json()["detail"]
 
             config = client.get("/valorant/rating-config")
             assert config.status_code == 200
             assert config.json()["game"] == "valorant"
             assert config.json()["categories"]["mechanics"]["weight"] == 0.25
+            assert "points" not in config.json()["categories"]["mechanics"]["metrics"][0]
 
             deleted = client.delete(f"/accounts/{account_id}")
             assert deleted.status_code == 204
@@ -593,3 +609,55 @@ def test_valorant_sync_stats_and_rating_endpoints() -> None:
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_valorant_provider, None)
         Base.metadata.drop_all(bind=test_engine)
+
+
+def test_valorant_personal_rating_endpoint_with_enough_history() -> None:
+    Base.metadata.create_all(bind=test_engine)
+    app.dependency_overrides[get_db] = override_get_db
+    limiter.reset()
+    try:
+        with TestClient(app) as client:
+            register(client, "valorant-personal-rating@example.com")
+            created = client.post(
+                "/accounts",
+                json={"game": "valorant", "riot_id": "RatingPlayer#TEST", "region": "eu"},
+            )
+            assert created.status_code == 201, created.text
+            account_id = created.json()["id"]
+
+            async def fixture_match() -> NormalizedMatch:
+                provider = HenrikValorantProvider(http=FakeProviderHttp(), api_key="HENRIK-test")
+                try:
+                    return (await provider.fetch_matches("TestPlayer", "TEST", queue="competitive", limit=1))[0]
+                finally:
+                    await provider.aclose()
+
+            template = asyncio.run(fixture_match())
+            with TestSession() as db:
+                account = db.get(GameAccount, account_id)
+                assert account is not None
+                for index in range(15):
+                    _persist_match(
+                        db,
+                        account,
+                        template.model_copy(
+                            update={
+                                "external_id": f"personal-rating-match-{index}",
+                                "played_at": datetime(2026, 12, 1, tzinfo=UTC) + timedelta(days=index),
+                                "kills": template.kills + index,
+                            }
+                        ),
+                    )
+                db.commit()
+
+            response = client.get(f"/valorant/accounts/{account_id}/rating")
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert body["source"] == "account_personal_history"
+            assert body["version"] == "personal-v1"
+            assert "latest 5 eligible matches" in body["benchmark_note"]
+            assert "10 matches in the same queue" in body["benchmark_note"]
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        Base.metadata.drop_all(bind=test_engine)
+        limiter.reset()

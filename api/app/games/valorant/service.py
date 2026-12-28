@@ -24,7 +24,10 @@ from app.games.valorant.schemas import (
 )
 from app.models import GameAccount, Match, MatchParticipant, MetricSnapshot, Rating
 from app.providers.base import GameProvider, NormalizedMatch
-from app.services.rating import compute_rating, percentile_from_points
+from app.services.rating import (
+    InsufficientPersonalHistoryError,
+    compute_personal_rating_from_matches,
+)
 
 NO_DATA_MESSAGE = "No stored Valorant matches for this account yet. Run a sync first."
 
@@ -57,22 +60,6 @@ def _source_details(matches: list[NormalizedMatch]) -> tuple[str, str]:
 
 class NoMatchDataError(Exception):
     """Raised when stats/ratings are requested before data has been synced."""
-
-
-def _rating_metric_points() -> dict[str, dict[str, Any]]:
-    points: dict[str, dict[str, Any]] = {}
-    for category in VALORANT_RATING_CONFIG["categories"].values():
-        for metric in category["metrics"]:
-            points[metric["key"]] = metric
-    return points
-
-
-def _metric_percentile(metric_key: str, value: float) -> float | None:
-    alias = {"adr": "damage_per_round"}.get(metric_key, metric_key)
-    definition = _rating_metric_points().get(alias)
-    if definition is None:
-        return None
-    return percentile_from_points(value, definition["points"], definition.get("direction", "higher"))
 
 
 def normalized_from_db(match: Match, participant: MatchParticipant) -> NormalizedMatch:
@@ -109,6 +96,10 @@ def load_account_matches(db: Session, account_id: str) -> list[NormalizedMatch]:
     ).all()
     matches = [normalized_from_db(match, participant) for match, participant in rows]
     return sorted(matches, key=lambda item: item.played_at, reverse=True)
+
+
+def _rating_metrics_for_matches(matches: list[NormalizedMatch]) -> dict[str, float]:
+    return rating_metrics_from_summary(compute_summary(matches))
 
 
 def save_rating(
@@ -206,7 +197,7 @@ def _persist_match(
                 participant_id=participant.id,
                 metric=metric_key,
                 value=float(value),
-                percentile=_metric_percentile(metric_key, float(value)),
+                percentile=None,
             )
         )
     stored = True
@@ -257,10 +248,17 @@ async def sync_valorant_account(
     stored_matches = [match for match in stored_matches if match.provider.lower() != "screenshot"]
     rating_overall = None
     if stored_matches:
-        summary = compute_summary(stored_matches)
-        rating_result = compute_rating(rating_metrics_from_summary(summary), VALORANT_RATING_CONFIG)
-        save_rating(db, account.id, f"valorant:{(rating_queue or 'all').lower()}", rating_result)
-        rating_overall = rating_result["overall"]
+        try:
+            rating_result = compute_personal_rating_from_matches(
+                stored_matches,
+                VALORANT_RATING_CONFIG,
+                _rating_metrics_for_matches,
+            )
+        except InsufficientPersonalHistoryError:
+            pass
+        else:
+            save_rating(db, account.id, f"valorant:{(rating_queue or 'all').lower()}", rating_result)
+            rating_overall = rating_result["overall"]
 
     return ValorantSyncResponse(
         account_id=account.id,
@@ -331,21 +329,25 @@ def get_valorant_rating(
     start_date: date | None = None,
     end_date: date | None = None,
 ) -> ValorantRatingResponse:
-    matches = filter_matches(
-        load_account_matches(db, account.id),
-        queue=queue,
-        start_date=start_date,
-        end_date=end_date,
-    )
+    matches = filter_matches(load_account_matches(db, account.id), queue=queue)
     matches = [match for match in matches if match.provider.lower() != "screenshot"]
-    if not matches:
+    scoring_matches = filter_matches(matches, start_date=start_date, end_date=end_date)
+    if not scoring_matches:
         raise NoMatchDataError(
             "No provider-backed Valorant metrics are available to calculate a rating. "
             "Screenshot-imported matches are excluded because screenshots do not contain every rating metric."
         )
-    summary = compute_summary(matches)
-    result = compute_rating(rating_metrics_from_summary(summary), VALORANT_RATING_CONFIG)
-    _source, data_source_label = _source_details(matches)
+    try:
+        result = compute_personal_rating_from_matches(
+            matches,
+            VALORANT_RATING_CONFIG,
+            _rating_metrics_for_matches,
+            scoring_matches=scoring_matches,
+        )
+    except InsufficientPersonalHistoryError as exc:
+        raise NoMatchDataError(str(exc)) from exc
+    current_matches = sorted(scoring_matches, key=lambda match: match.played_at, reverse=True)[:5]
+    _source, data_source_label = _source_details(current_matches)
     scope = f"valorant:{(queue or 'all').lower()}"
     if start_date or end_date:
         start_scope = start_date.isoformat() if start_date else ""

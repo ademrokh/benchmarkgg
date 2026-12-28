@@ -143,7 +143,7 @@ export default function RatingWeaknessesPanel({ data, error }: Props) {
       ) : data?.status === "ready" ? (
         <>
           <p className="weakness-note">
-            Ranked by the lowest category scores. Metric values, percentiles, and weights come directly from this rating.
+            Ranked by the lowest category scores. Metric values, personal-history percentiles, and weights come directly from this rating.
           </p>
           <ol className="weakness-grid">
             {data.focus_areas.map((area) => (
@@ -163,7 +163,7 @@ export default function RatingWeaknessesPanel({ data, error }: Props) {
                         {metric.unit === "%" ? "%" : metric.unit ? ` ${metric.unit}` : ""}
                       </strong>
                       <span className="weakness-metric-evidence">
-                        P{formatNumber(metric.percentile)} · Metric weight {formatWeight(metric.weight)}
+                        Personal P{formatNumber(metric.percentile)} · Metric weight {formatWeight(metric.weight)}
                       </span>
                     </li>
                   ))}

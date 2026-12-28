@@ -60,7 +60,16 @@ def get_persisted_rating_categories(
         )
         .order_by(Rating.created_at.desc())
     )
-    return None if rating is None else rating.categories_json
+    if rating is None:
+        return None
+    explanation = rating.explanation_json
+    if not isinstance(explanation, dict):
+        return None
+    if explanation.get("source") != "account_personal_history":
+        return None
+    if explanation.get("version") != "personal-v1":
+        return None
+    return rating.categories_json
 
 
 def build_weakness_response(

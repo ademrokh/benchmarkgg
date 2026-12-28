@@ -30,7 +30,10 @@ from app.games.league.schemas import (
 from app.models import GameAccount, Match, MatchParticipant, MetricSnapshot, Rating
 from app.providers.base import GameProvider, NormalizedMatch, PlayerProfile
 from app.providers.cache import get_cached, make_cache_key, set_cached
-from app.services.rating import compute_rating
+from app.services.rating import (
+    InsufficientPersonalHistoryError,
+    compute_personal_rating_from_matches,
+)
 
 NO_DATA_MESSAGE = "No stored League of Legends matches for this account yet. Run a sync first."
 SOURCE_LABEL = "Official Riot Games API data (League of Legends Match-V5)"
@@ -77,6 +80,10 @@ def load_account_matches(db: Session, account_id: str) -> list[NormalizedMatch]:
     ).all()
     matches = [normalized_from_db(match, participant) for match, participant in rows]
     return sorted(matches, key=lambda item: item.played_at, reverse=True)
+
+
+def _rating_metrics_for_matches(matches: list[NormalizedMatch]) -> dict[str, float]:
+    return rating_metrics_from_summary(compute_summary(matches))
 
 
 def save_rating(
@@ -297,10 +304,17 @@ async def sync_league_account(
     stored_matches = filter_matches(load_account_matches(db, account.id), queue=rating_queue)
     rating_overall = None
     if stored_matches:
-        summary = compute_summary(stored_matches)
-        rating_result = compute_rating(rating_metrics_from_summary(summary), LEAGUE_RATING_CONFIG)
-        save_rating(db, account.id, f"league:{(rating_queue or 'all').lower()}", rating_result)
-        rating_overall = rating_result["overall"]
+        try:
+            rating_result = compute_personal_rating_from_matches(
+                stored_matches,
+                LEAGUE_RATING_CONFIG,
+                _rating_metrics_for_matches,
+            )
+        except InsufficientPersonalHistoryError:
+            pass
+        else:
+            save_rating(db, account.id, f"league:{(rating_queue or 'all').lower()}", rating_result)
+            rating_overall = rating_result["overall"]
 
     metadata = profile.metadata if isinstance(profile.metadata, dict) else {}
     ranked = metadata.get("ranked") if isinstance(metadata.get("ranked"), dict) else {}
@@ -381,8 +395,14 @@ def get_league_rating(
     matches = filter_matches(load_account_matches(db, account.id), queue=queue)
     if not matches:
         raise NoMatchDataError(NO_DATA_MESSAGE)
-    summary = compute_summary(matches)
-    result = compute_rating(rating_metrics_from_summary(summary), LEAGUE_RATING_CONFIG)
+    try:
+        result = compute_personal_rating_from_matches(
+            matches,
+            LEAGUE_RATING_CONFIG,
+            _rating_metrics_for_matches,
+        )
+    except InsufficientPersonalHistoryError as exc:
+        raise NoMatchDataError(str(exc)) from exc
     _source, data_source_label = _source_details(matches)
     scope = f"league:{(queue or 'all').lower()}"
     save_rating(db, account.id, scope, result)
