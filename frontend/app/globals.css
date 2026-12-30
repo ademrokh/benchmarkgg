@@ -12,6 +12,7 @@
   --white: #ffffff;
   --paper: #fbfafc;
   --line: rgba(0, 0, 0, 0.12);
+  --legal-footer-height: 88px;
   --font-sans: Arial, Helvetica, sans-serif;
 }
 
@@ -67,7 +68,7 @@ input:focus-visible {
 .auth-page,
 .dashboard-page {
   width: 100%;
-  min-height: 100vh;
+  min-height: calc(100vh - var(--legal-footer-height));
 }
 
 .landing-page {
@@ -522,34 +523,22 @@ input:focus-visible {
   line-height: 1.65;
 }
 
-.site-footer {
-  display: flex;
-  min-height: 86px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  border-top: 1px solid var(--line);
+.legal-footer {
+  display: grid;
+  min-height: var(--legal-footer-height);
+  align-content: center;
+  justify-items: center;
+  gap: 5px;
+  padding: 16px 24px;
+  background: #202124;
+  color: #f5f5f5;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
 }
 
-.footer-wordmark {
-  font-size: 15px;
-}
-
-.footer-wordmark .wordmark-mark {
-  width: 25px;
-  height: 25px;
-}
-
-.site-footer > p {
+.legal-footer p {
   margin: 0;
-  color: var(--black);
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.footer-link {
-  color: var(--purple);
-  font-size: 11px;
 }
 
 .auth-page {
@@ -757,18 +746,6 @@ input:focus-visible {
 .auth-switch a {
   color: var(--purple);
   font-weight: 800;
-}
-
-.auth-footer {
-  display: flex;
-  min-height: 54px;
-  justify-content: space-between;
-  align-items: center;
-  border-top: 1px solid var(--line);
-  color: var(--black);
-  font-size: 8px;
-  font-weight: 900;
-  letter-spacing: 0.12em;
 }
 
 .dashboard-page {
@@ -1004,14 +981,6 @@ input:focus-visible {
 
   .highlight-card h3 {
     margin-top: 13px;
-  }
-
-  .site-footer {
-    min-height: 77px;
-  }
-
-  .site-footer > p {
-    display: none;
   }
 
   .auth-layout {
@@ -2273,9 +2242,13 @@ input:focus-visible {
 }
 
 .dashboard-shell {
-  min-height: 100vh;
+  min-height: calc(100vh - var(--legal-footer-height));
   background: var(--paper);
   color: var(--black);
+}
+
+.dashboard-shell > .dashboard-page {
+  min-height: 0;
 }
 
 .dashboard-shell[data-theme="dark"] {
@@ -2510,10 +2483,12 @@ input:focus-visible {
 
 .league-link-form {
   grid-template-columns: minmax(220px, 2fr) minmax(150px, 1fr) auto;
+  align-items: start;
 }
 
 .league-link-form .button {
   min-width: 210px;
+  margin-top: 22px;
 }
 
 .avatar {
@@ -3108,6 +3083,10 @@ input:focus-visible {
   .league-link-form .form-field:nth-child(2),
   .league-link-form .button {
     grid-column: 1 / -1;
+  }
+
+  .league-link-form .button {
+    margin-top: 0;
   }
 
   .plan-grid {

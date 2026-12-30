@@ -64,7 +64,6 @@ export default function AuthShell({ children, mode }: AuthShellProps) {
           </p>
         </section>
       </div>
-      <footer className="auth-footer"><span>BENCHMARK.GG</span><span>BUILT FOR THE NEXT ROUND.</span></footer>
     </main>
   );
 }

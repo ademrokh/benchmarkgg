@@ -133,14 +133,6 @@ async function AuthenticatedHome() {
         </div>
       </section>
 
-      <footer className="site-footer">
-        <Link className="wordmark footer-wordmark" href="/">
-          <BrandMark />
-          benchmark<span className="wordmark-dot">.gg</span>
-        </Link>
-        <p>Built for the next round.</p>
-        <Link className="footer-link" href="/register">Start your profile <span aria-hidden="true">↗</span></Link>
-      </footer>
     </main>
   );
 }
