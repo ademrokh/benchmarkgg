@@ -170,7 +170,6 @@ npm run build
 
 ## Documentation
 
-- [Current status and handoff](docs/CURRENT_STATUS_AND_HANDOFF.md)
 - [Project history and current status](docs/PROJECT_HISTORY_AND_STATUS.md)
 - [Frontend README](frontend/README.md)
 - [API README](api/README.md)
