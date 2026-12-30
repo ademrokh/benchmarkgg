@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="frontend/public/brand-logo.png" alt="Benchmark.gg logo" width="240">
+</p>
+
 # Benchmark.gg
 
 Benchmark.gg is a performance-analysis platform for competitive players and coaches. The repository contains a Next.js web application and a FastAPI authentication service.
