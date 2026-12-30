@@ -567,7 +567,6 @@ Learning-resource recommendations, screenshot import, deterministic rating-based
 - [API README](../api/README.md) — API setup, configuration, endpoints, and auth behavior.
 - [Frontend README](../frontend/README.md) — frontend setup and Neon configuration.
 - [Project tracker](PROJECT_TRACKER.md) — story-level status and outstanding acceptance work.
-- [US-14–US-16 implementation guide](US14-US16_IMPLEMENTATION_GUIDE.md) — detailed plan for organizations, team events, and VOD review.
 - [Work summary and testing guide](WORK_SUMMARY_AND_TESTING_GUIDE.md) — detailed historical testing walkthrough.
 - [Valorant data source](valorant-data-source.md) — provider decision and Riot access limitations.
 - [League data source](league-data-source.md) — Riot endpoints, routing, analytics, and deferred RSO design.
