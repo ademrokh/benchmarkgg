@@ -27,7 +27,7 @@ Last updated: 2026-12-28
 
 1. **US-03 — deployment foundation:** deferred; configure live deployment access and verify `/health`, CORS/cookies, CI, Docker, and Compose.
 2. **Operational follow-ups:** YouTube live request verified on 2026-12-28 (one uncached League search returned HTTP 200; exact remaining quota is not exposed by the app). Per-user sync limiting passed focused tests on 2026-12-28; its current in-memory storage is not coordinated across multiple API workers. CI SHA-256 checkout succeeds; the latest failure was shared rate-limit state across tests, now isolated locally. Confirm the next remote Actions run after the fix is pushed. Population calibration is no longer used: per the user-approved replacement, ratings are private per-account baselines (latest 5 vs. rolling 5-match windows from up to 15 prior matches; minimum 10 prior matches, no population fallback). OpenRouter live analysis was verified on 2026-12-28.
-3. **US-14, US-15, and US-16 — organizations, events, and VOD review:** remain blocked by the Must-story/deployment gate. See `docs/US14-US16_IMPLEMENTATION_GUIDE.md` for the coding-agent implementation specification. US-02 and US-17 are discarded, not pending.
+3. **US-14, US-15, and US-16 — organizations, events, and VOD review:** remain blocked by the Must-story/deployment gate. US-02 and US-17 are discarded, not pending.
 
 ## US-02/US-04/US-05/US-06/US-08 Change Record
 
