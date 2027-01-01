@@ -12,6 +12,9 @@ from app.routers.accounts import router as accounts_router
 from app.routers.auth import router as auth_router
 from app.routers.league import router as league_router
 from app.routers.learning_resources import router as learning_resources_router
+from app.routers.organizations import router as organizations_router
+from app.routers.organizations_events import router as organizations_events_router
+from app.routers.organizations_vod import router as organizations_vod_router
 from app.routers.valorant import router as valorant_router
 from app.services.rate_limit import limiter
 
@@ -31,6 +34,9 @@ app.include_router(accounts_router)
 app.include_router(league_router)
 app.include_router(valorant_router)
 app.include_router(learning_resources_router)
+app.include_router(organizations_router)
+app.include_router(organizations_events_router)
+app.include_router(organizations_vod_router)
 
 
 @app.get("/health")

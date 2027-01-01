@@ -12,9 +12,16 @@ import {
 } from "../../lib/auth/errors";
 
 type AuthMode = "login" | "register";
-type AuthFormProps = { mode: AuthMode; accountDeleted?: boolean };
+type AuthFormProps = { mode: AuthMode; accountDeleted?: boolean; nextPath?: string };
 
-export default function AuthForm({ mode, accountDeleted = false }: AuthFormProps) {
+function safeNextPath(value: string | undefined): string | null {
+  if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) {
+    return null;
+  }
+  return value;
+}
+
+export default function AuthForm({ mode, accountDeleted = false, nextPath }: AuthFormProps) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -78,7 +85,7 @@ export default function AuthForm({ mode, accountDeleted = false }: AuthFormProps
       return;
     }
 
-    router.push("/dashboard");
+    router.push(safeNextPath(nextPath) ?? "/dashboard");
     router.refresh();
   }
 

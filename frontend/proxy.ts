@@ -7,6 +7,7 @@ export default auth.middleware({
     "/login",
     "/register",
     "/verify-email",
+    "/invitations/accept",
     "/api/auth",
     "/brand-logo.png",
     "/game-logos",

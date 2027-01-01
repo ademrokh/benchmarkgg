@@ -68,7 +68,15 @@ service rather than connecting directly to Postgres.
 | `/` | Public product landing page |
 | `/register` | Create a player account |
 | `/login` | Sign in |
+| `/invitations/accept?token=...` | Signed-in invitation acceptance page |
 | `/dashboard` | Protected profile view |
+| `/dashboard/organizations` | List/create organizations and open the workspace |
+| `/dashboard/organizations/[organizationId]` | Organization overview, roster, invitations, calendar/events, availability, and VOD reviews |
+
+Organization resources are visible only to active members. Role controls follow organization
+membership roles rather than the global account role. Event times display in a selectable viewer
+timezone while retaining the event source timezone, and VOD review embeds are built only for
+allowlisted YouTube/Twitch URLs. Invitations are shared as one-time links; no email is sent.
 
 The dashboard reads and signs out through the Neon session. If the Neon SDK exposes an access token, the dashboard forwards it to protected FastAPI routes as `Authorization: Bearer <token>` while the API uses `AUTH_PROVIDER=neon`.
 
@@ -78,6 +86,7 @@ The dashboard reads and signs out through the Neon session. If the Neon SDK expo
 | --- | --- |
 | `npm run dev` | Start the Next.js development server |
 | `npm run lint` | Run ESLint |
+| `npm run typecheck` | Generate Next types and run TypeScript checks |
 | `npm run build` | Create a production build |
 | `npm run start` | Serve a completed production build |
 

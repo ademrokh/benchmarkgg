@@ -4,11 +4,19 @@ import BrandMark from "./brand-mark";
 type AuthShellProps = {
   children: React.ReactNode;
   mode: "login" | "register" | "verify";
+  nextPath?: string;
 };
 
-export default function AuthShell({ children, mode }: AuthShellProps) {
+export default function AuthShell({ children, mode, nextPath }: AuthShellProps) {
   const isLogin = mode === "login";
   const isRegister = mode === "register";
+  const safeNext =
+    nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//") && !nextPath.includes("\\")
+      ? nextPath
+      : null;
+  const switchHref = `${isLogin ? "/register" : "/login"}${
+    safeNext ? `?next=${encodeURIComponent(safeNext)}` : ""
+  }`;
 
   return (
     <main className="auth-page">
@@ -60,7 +68,7 @@ export default function AuthShell({ children, mode }: AuthShellProps) {
           {children}
           <p className="auth-switch">
             {isLogin ? "New to Benchmark?" : "Already have an account?"}{" "}
-            <Link href={isLogin ? "/register" : "/login"}>{isLogin ? "Create an account" : "Log in"}</Link>
+            <Link href={switchHref}>{isLogin ? "Create an account" : "Log in"}</Link>
           </p>
         </section>
       </div>

@@ -198,6 +198,9 @@ export default function DashboardPage() {
           </Link>
           <div className="app-header-actions">
             <GameSwitcher game={game} onChange={selectGame} />
+            <Link className="header-organizations-link" href="/dashboard/organizations">
+              Organizations
+            </Link>
             <Link
               aria-label="Open profile and account settings"
               className="header-user"

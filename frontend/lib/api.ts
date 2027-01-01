@@ -6,17 +6,37 @@ export const apiBaseUrl = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:
 
 type ApiErrorBody = { detail?: unknown };
 
+export class ApiError extends Error {
+  status: number;
+  detail: unknown;
+
+  constructor(message: string, status: number, detail: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
 let cachedBearer: { token: string; expiresAt: number } | null = null;
 
-function extractDetail(body: unknown, fallback: string): string {
-  if (typeof body !== "object" || body === null) return fallback;
-  const detail = (body as ApiErrorBody).detail;
+function detailMessage(detail: unknown): string | null {
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail) && detail.length > 0) {
     const first = detail[0] as { msg?: unknown };
     if (typeof first.msg === "string") return first.msg;
   }
-  return fallback;
+  if (typeof detail === "object" && detail !== null) {
+    const message = (detail as { message?: unknown }).message;
+    if (typeof message === "string") return message;
+  }
+  return null;
+}
+
+function extractDetail(body: unknown, fallback: string): string {
+  if (typeof body !== "object" || body === null) return fallback;
+  const detail = (body as ApiErrorBody).detail;
+  return detailMessage(detail) ?? fallback;
 }
 
 function looksLikeJwt(value: string | undefined): value is string {
@@ -107,7 +127,12 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
     } catch {
       body = null;
     }
-    throw new Error(extractDetail(body, `Request failed with status ${response.status}.`));
+    const detail = typeof body === "object" && body !== null ? (body as ApiErrorBody).detail : null;
+    throw new ApiError(
+      extractDetail(body, `Request failed with status ${response.status}.`),
+      response.status,
+      detail,
+    );
   }
 
   if (response.status === 204) return undefined as T;

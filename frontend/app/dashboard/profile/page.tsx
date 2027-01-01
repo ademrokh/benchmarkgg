@@ -193,8 +193,8 @@ export default function ProfilePage() {
             <p className="panel-kicker">PRIVACY &amp; ACCOUNT</p>
             <h2 id="account-controls-heading">Your profile is private</h2>
             <p>
-              Only you can access your Benchmark.gg profile. Organization sharing is unavailable until
-              organization features exist.
+              Only you can access your personal profile data. Organization sharing is scoped to the
+              organizations where you have an active membership.
             </p>
           </div>
           <div className="account-controls-actions">

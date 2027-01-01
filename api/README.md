@@ -30,6 +30,7 @@ Configure the service through `api/.env`:
 | `JWT_SECRET_KEY` | placeholder in `.env.example` | Signs access and email-verification JWTs |
 | `ENVIRONMENT` | `development` | Enables production cookie defaults and suppresses verification-token URLs in logs |
 | `API_PUBLIC_URL` | `http://localhost:8000` | Public API base used when forming local verification links |
+| `FRONTEND_PUBLIC_URL` | `http://localhost:3000` | Public frontend base used when forming invitation acceptance links |
 | `COOKIE_SECURE` | `false` locally, `true` in production | Enables the `Secure` cookie attribute |
 | `COOKIE_SAMESITE` | `lax` locally, `none` in production | Cookie cross-site behavior; `none` requires `COOKIE_SECURE=true` |
 | `CORS_ORIGINS` | local frontend origins | Comma-separated credentialed CORS origins; `FRONTEND_ORIGINS` remains a compatibility fallback |
@@ -121,6 +122,45 @@ alembic revision --autogenerate -m "describe the change"
 | `GET` | `/league/accounts/{accountId}/rating` | Get the explainable League rating for a queue scope |
 | `GET` | `/league/accounts/{accountId}/weaknesses` | Get three deterministic, rating-based League focus areas or an insufficient-data result (`queue`) |
 | `GET` | `/learning-resources/{game}/accounts/{accountId}` | Get up to three YouTube videos per weakness from approved channels (`scope`) |
+| `POST` | `/organizations` | Create an organization with the caller as owner |
+| `GET` | `/organizations` | List the caller's active organizations |
+| `GET` | `/organizations/{organizationId}` | Get private organization details for active members |
+| `PATCH` | `/organizations/{organizationId}` | Update organization name/slug (owner/manager) |
+| `DELETE` | `/organizations/{organizationId}?confirm=true` | Delete an organization and its private children (owner, explicit confirmation) |
+| `GET` | `/organizations/{organizationId}/members` | List the roster and linked game accounts |
+| `PATCH` | `/organizations/{organizationId}/members/{membershipId}` | Change a member's role/status (owner/manager, last-owner protected) |
+| `DELETE` | `/organizations/{organizationId}/members/{membershipId}` | Remove a member without deleting the user or linked accounts |
+| `PUT` | `/organizations/{organizationId}/members/{membershipId}/game-accounts` | Replace a member's linked game accounts after ownership validation |
+| `POST` | `/organizations/{organizationId}/invitations` | Create an invitation and return a one-time acceptance URL (owner/manager) |
+| `GET` | `/organizations/{organizationId}/invitations` | List outstanding invitations without tokens (owner/manager) |
+| `DELETE` | `/organizations/{organizationId}/invitations/{invitationId}` | Revoke an invitation (owner/manager) |
+| `POST` | `/organizations/{organizationId}/invitations/{invitationId}/resend` | Revoke the old token and issue a replacement invitation (owner/manager) |
+| `POST` | `/organization-invitations/{token}/accept` | Accept an invitation as the signed-in matching email |
+| `POST` | `/organizations/{organizationId}/transfer-ownership` | Transfer ownership to another active member (owner only) |
+| `GET` | `/organizations/{organizationId}/events` | List events in a bounded date range with pagination and game/type/status filters |
+| `POST` | `/organizations/{organizationId}/events` | Create an event, returning structured conflicts unless conflicts are confirmed |
+| `GET` | `/organizations/{organizationId}/events/{eventId}` | Get an event and participant responses |
+| `PATCH` | `/organizations/{organizationId}/events/{eventId}` | Edit an event and rerun conflict checks (owner/manager/coach) |
+| `DELETE` | `/organizations/{organizationId}/events/{eventId}` | Cancel an event with responses or delete one without responses |
+| `PUT` | `/organizations/{organizationId}/events/{eventId}/response` | Accept or decline as the named participant |
+| `GET` | `/organizations/{organizationId}/availability` | List availability intervals by date range/member |
+| `POST` | `/organizations/{organizationId}/availability` | Create the caller's availability/unavailability interval |
+| `DELETE` | `/organizations/{organizationId}/availability/{availabilityId}` | Delete own availability, or another member's with owner/manager role and `reason` |
+| `GET` | `/organizations/{organizationId}/vod-reviews` | List accessible VOD reviews with status/game/player/creator/date filters |
+| `POST` | `/organizations/{organizationId}/vod-reviews` | Create a private VOD review for an active player (staff) |
+| `GET` | `/organizations/{organizationId}/vod-reviews/{reviewId}` | Get review details and timestamped comments |
+| `PATCH` | `/organizations/{organizationId}/vod-reviews/{reviewId}` | Update URL/title/duration or move the workflow status (staff) |
+| `DELETE` | `/organizations/{organizationId}/vod-reviews/{reviewId}` | Delete a review and its comments (staff) |
+| `POST` | `/organizations/{organizationId}/vod-reviews/{reviewId}/comments` | Add a timestamped, tagged comment (staff or assigned player reply) |
+| `PATCH` | `/organizations/{organizationId}/vod-reviews/{reviewId}/comments/{commentId}` | Edit feedback (staff) or own player reply |
+| `DELETE` | `/organizations/{organizationId}/vod-reviews/{reviewId}/comments/{commentId}` | Delete feedback (staff) or own player reply |
+
+Organization resources are scoped by active membership: nonmembers receive `404`, and active
+members lacking a required organization role receive `403`. Invitations store only SHA-256 token
+hashes, expire after seven days, and are returned as one-time frontend acceptance URLs; no email is
+sent. Events use UTC-aware persistence with validated IANA timezones and half-open `[start, end)`
+conflict checks. VOD links accept HTTPS YouTube/Twitch URLs only and are never fetched or resolved
+by the API.
 
 Registration and login are limited to five requests per minute per client IP.
 
